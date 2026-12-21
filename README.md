@@ -60,6 +60,16 @@
    npm run cf:deploy
    ```
 
+## Automatic Deploy on Every Push (GitHub Actions)
+
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) automatically typechecks, lints, builds `./out`, applies pending D1 migrations, and deploys to Cloudflare Workers on every push to `main`.
+
+Configure these two repository secrets in **GitHub → Settings → Secrets and variables → Actions**:
+- `CLOUDFLARE_API_TOKEN` — Cloudflare API Token with **Edit Cloudflare Workers** and **D1 Edit** permissions
+- `CLOUDFLARE_ACCOUNT_ID` — Your Cloudflare Account ID
+
+*(Worker runtime secrets `GEMINI_API_KEY`, `AUTH_SECRET`, and optional `INVITE_CODE` stay stored exclusively in Cloudflare and are preserved across deployments.)*
+
 ## Scripts
 
 - `npm run dev` — Run Next.js frontend locally (without `/api/*` Worker unless proxied; prefer `npm run cf:dev` for full stack)
