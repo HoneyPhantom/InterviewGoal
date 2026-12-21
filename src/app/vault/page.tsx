@@ -6,16 +6,20 @@ import {
   FileJson,
   FileText,
   Flag,
+  Pencil,
   Play,
+  Search,
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
+import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
-import { MockProgressionChart } from "@/components/MockProgressionChart";
+import { PeriodProgressionChart } from "@/components/PeriodProgressionChart";
 import { computeDashboardAnalytics } from "@/lib/analytics";
 import { formatDuration, getQuestionTitle } from "@/lib/presets";
+import type { QuestionRecord } from "@/types/domain";
 
 type VaultTab = "mocks" | "questions";
 
@@ -23,12 +27,30 @@ export default function VaultPage() {
   const { user, activeRole, mocks, questions, analyses, refreshBootstrap } =
     useApp();
   const [tab, setTab] = useState<VaultTab>("mocks");
+  const [mockSearch, setMockSearch] = useState("");
+  const [questionSearch, setQuestionSearch] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(
+    null
+  );
 
   const roleMocks = useMemo(
     () => mocks.filter((m) => m.role === activeRole),
     [mocks, activeRole]
   );
+
+  const filteredMocks = useMemo(() => {
+    const term = mockSearch.trim().toLowerCase();
+    if (!term) return roleMocks;
+    return roleMocks.filter(
+      (m) =>
+        m.title.toLowerCase().includes(term) ||
+        m.mockLevel.toLowerCase().includes(term) ||
+        m.mode.toLowerCase().includes(term) ||
+        (m.dailyDate || "").toLowerCase().includes(term) ||
+        m.topics.some((t) => t.toLowerCase().includes(term))
+    );
+  }, [roleMocks, mockSearch]);
 
   const roleQuestions = useMemo(
     () =>
@@ -37,6 +59,22 @@ export default function VaultPage() {
       ),
     [questions, activeRole]
   );
+
+  const filteredQuestions = useMemo(() => {
+    const term = questionSearch.trim().toLowerCase();
+    if (!term) return roleQuestions;
+    return roleQuestions.filter(
+      (q) =>
+        q.question.toLowerCase().includes(term) ||
+        q.idealAnswer.toLowerCase().includes(term) ||
+        q.topic.toLowerCase().includes(term) ||
+        q.subtopic.toLowerCase().includes(term) ||
+        q.difficulty.toLowerCase().includes(term) ||
+        q.sourceLabel.toLowerCase().includes(term) ||
+        (q.dailyDate || "").toLowerCase().includes(term) ||
+        q.keyPoints.some((kp) => kp.toLowerCase().includes(term))
+    );
+  }, [roleQuestions, questionSearch]);
 
   const analytics = useMemo(
     () => computeDashboardAnalytics(mocks, questions, analyses, activeRole),
@@ -116,17 +154,37 @@ export default function VaultPage() {
 
       {tab === "mocks" && (
         <div className="space-y-5">
-          <MockProgressionChart data={analytics.mockProgression} />
+          <PeriodProgressionChart
+            mocks={mocks}
+            analyses={analyses}
+            role={activeRole}
+          />
 
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            {roleMocks.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
+              <span className="text-xs font-bold text-[#0A224E] dark:text-white">
+                Mock Sessions ({filteredMocks.length})
+              </span>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={mockSearch}
+                  onChange={(e) => setMockSearch(e.target.value)}
+                  placeholder="Search mock title, topic, level..."
+                  className="w-60 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
+                />
+              </div>
+            </div>
+
+            {filteredMocks.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500">
-                No {activeRole} mocks yet.{" "}
+                No {activeRole} mocks match your search.{" "}
                 <Link
                   href="/create"
                   className="font-bold text-[#1557C0] hover:underline"
                 >
-                  Create your first mock
+                  Create a mock
                 </Link>
               </div>
             ) : (
@@ -146,7 +204,7 @@ export default function VaultPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {roleMocks.map((m) => {
+                    {filteredMocks.map((m) => {
                       const delta = deltaByMockId.get(m.id);
                       return (
                         <tr key={m.id}>
@@ -255,9 +313,25 @@ export default function VaultPage() {
 
       {tab === "questions" && (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          {roleQuestions.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
+            <span className="text-xs font-bold text-[#0A224E] dark:text-white">
+              Question Bank ({filteredQuestions.length})
+            </span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={questionSearch}
+                onChange={(e) => setQuestionSearch(e.target.value)}
+                placeholder="Search question, answer, key points..."
+                className="w-64 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+          </div>
+
+          {filteredQuestions.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
-              No questions for {activeRole} yet.
+              No questions match this search.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -275,7 +349,7 @@ export default function VaultPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {roleQuestions.map((q) => (
+                  {filteredQuestions.map((q) => (
                     <tr key={q.id}>
                       <td className="max-w-md px-4 py-3">
                         <div className="truncate text-sm font-semibold text-[#0A224E] dark:text-white">
@@ -283,6 +357,7 @@ export default function VaultPage() {
                         </div>
                         <div className="mt-0.5 text-xs text-slate-500">
                           {q.attemptCount} attempt(s)
+                          {q.dailyDate ? ` • Daily (${q.dailyDate})` : ""}
                           {q.flagCount > 0 && (
                             <span className="ml-2 inline-flex items-center gap-0.5 font-semibold text-[#F2541B]">
                               <Flag className="h-3 w-3" /> {q.flagCount}
@@ -293,7 +368,12 @@ export default function VaultPage() {
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                         {q.topic}
                       </td>
-                      <td className="px-4 py-3 font-bold">{q.difficulty}</td>
+                      <td className="px-4 py-3 font-bold whitespace-nowrap">
+                        {q.difficulty}{" "}
+                        <span className="font-mono text-[11px] font-semibold text-slate-500">
+                          ~{q.solveTimeMinutes}m
+                        </span>
+                      </td>
                       <td className="px-4 py-3 text-xs">
                         <div className="flex gap-1">
                           {q.forSwe && (
@@ -324,15 +404,25 @@ export default function VaultPage() {
                         )}
                       </td>
                       {user?.isAdmin && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteQuestion(q.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
-                            title="Delete Question"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingQuestion(q)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#EEF4FF] hover:text-[#1557C0]"
+                              title="Edit Question"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteQuestion(q.id)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
+                              title="Delete Question"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -348,6 +438,12 @@ export default function VaultPage() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={refreshBootstrap}
+      />
+
+      <EditQuestionModal
+        question={editingQuestion}
+        onClose={() => setEditingQuestion(null)}
+        onSaved={refreshBootstrap}
       />
     </div>
   );

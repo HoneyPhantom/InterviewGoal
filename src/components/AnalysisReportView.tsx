@@ -37,20 +37,14 @@ import { useApp } from "@/components/AppContext";
 import { ImprovementGuide } from "@/components/ImprovementGuide";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { formatDuration, getQuestionTitle } from "@/lib/presets";
-import type {
-  AnalysisReport,
-  MockTest,
-  QuestionEvaluation,
-  QuestionRecord,
-  TimeQuadrant,
+import {
+  getMistakeCategoryColor,
+  type AnalysisReport,
+  type MockTest,
+  type QuestionEvaluation,
+  type QuestionRecord,
+  type TimeQuadrant,
 } from "@/types/domain";
-
-const ERROR_PIE_COLORS: Record<string, string> = {
-  "Conceptual Gap": "#F2541B",
-  "Missed Edge Cases": "#FB8C59",
-  "Time Pressure": "#1557C0",
-  "Unclear Structure": "#0A224E",
-};
 
 type TabKey = "overview" | "quadrant" | "review";
 type ReviewFilter = "all" | "weak" | "flagged" | "overtime" | "unattempted";
@@ -244,13 +238,12 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
         total += 1;
       }
     }
-    const palette = ["#F2541B", "#FB8C59", "#1557C0", "#0A224E"];
     return Array.from(counts.entries())
       .map(([category, count], idx) => ({
         category,
         count,
         pct: total > 0 ? Math.round((count / total) * 100) : 0,
-        color: ERROR_PIE_COLORS[category] || palette[idx % palette.length],
+        color: getMistakeCategoryColor(category, idx),
       }))
       .sort((a, b) => b.count - a.count);
   }, [analysis]);
@@ -888,6 +881,13 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                           {qMeta.label}
                         </span>
                       )}
+                      {isGraded &&
+                        ev.mistakeCategory &&
+                        ev.mistakeCategory !== "None" && (
+                          <span className="rounded-full border border-[#F2541B]/30 bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
+                            {ev.mistakeCategory}
+                          </span>
+                        )}
                       {st?.flaggedDifficult && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
                           <Flag className="h-3 w-3" />

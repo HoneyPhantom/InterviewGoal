@@ -442,6 +442,98 @@ app.post("/api/questions/import", async (c) => {
   }
 });
 
+const UpdateQuestionSchema = z.object({
+  topicId: z.string().min(1),
+  topic: z.string().min(1).optional(),
+  subtopic: z.string().optional(),
+  difficulty: z.enum(["Easy", "Medium", "Hard"]),
+  solveTimeMinutes: z.number().min(1).max(120),
+  forSwe: z.boolean(),
+  forQuant: z.boolean(),
+  dailyDate: z.string().nullable().optional(),
+  sourceLabel: z.string().optional(),
+  question: z.string().min(1),
+  idealAnswer: z.string().min(1),
+  keyPoints: z.array(z.string().min(1)).min(1),
+});
+
+app.put("/api/questions/:id", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can edit questions in the bank." },
+      { status: 403 }
+    );
+  }
+  const qId = c.req.param("id");
+  try {
+    const body = UpdateQuestionSchema.parse(await c.req.json());
+    if (!body.forSwe && !body.forQuant) {
+      return c.json(
+        { error: "Enable at least one track (SDE/SWE or QuantDeveloper)." },
+        { status: 400 }
+      );
+    }
+
+    const existing = await c.env.DB.prepare(
+      "SELECT id FROM questions WHERE id = ?"
+    )
+      .bind(qId)
+      .first<{ id: string }>();
+    if (!existing) {
+      return c.json({ error: "Question not found" }, { status: 404 });
+    }
+
+    const meta = resolveTopicMetadata({
+      topicId: body.topicId,
+      topic: body.topic || body.topicId,
+    });
+    const solveSeconds = Math.round(body.solveTimeMinutes * 60);
+
+    await c.env.DB.prepare(
+      `UPDATE questions SET
+        topic_id = ?,
+        topic = ?,
+        subtopic = ?,
+        difficulty = ?,
+        solve_time_seconds = ?,
+        for_swe = ?,
+        for_quant = ?,
+        question = ?,
+        ideal_answer = ?,
+        key_points_json = ?,
+        source_label = ?,
+        daily_date = ?
+      WHERE id = ?`
+    )
+      .bind(
+        meta.topicId,
+        body.topic?.trim() || meta.topic,
+        body.subtopic?.trim() || meta.subtopic,
+        body.difficulty,
+        solveSeconds,
+        body.forSwe ? 1 : 0,
+        body.forQuant ? 1 : 0,
+        body.question.trim(),
+        body.idealAnswer.trim(),
+        JSON.stringify(body.keyPoints),
+        (body.sourceLabel || "Admin Bank").trim(),
+        body.dailyDate ? body.dailyDate.trim() : null,
+        qId
+      )
+      .run();
+
+    const updated = await getQuestionsForUser(c.env.DB, user.id);
+    const item = updated.find((q) => q.id === qId);
+    return c.json({ question: item ?? null });
+  } catch (err: unknown) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "Failed to update question" },
+      { status: 400 }
+    );
+  }
+});
+
 app.delete("/api/questions/:id", async (c) => {
   const user = c.get("user")!;
   if (!user.isAdmin) {
@@ -885,6 +977,7 @@ app.post("/api/mocks/:id/submit", async (c) => {
       string,
       {
         score: number;
+        mistakeCategory: MistakeCategory;
         strengths: string[];
         missingPoints: string[];
         improvedAnswer: string;
@@ -947,15 +1040,23 @@ app.post("/api/mocks/:id/submit", async (c) => {
         if (gradingStatus === "graded") {
           quadrantCounts[quadrant] += 1;
         }
-        const mistakeCategory =
-          gradingStatus === "graded"
-            ? inferMistakeCategory(
-                scoreOutOf10,
-                item.attempted,
-                item.timeSpentSeconds,
-                item.targetTimeSeconds
-              )
-            : "None";
+        const mistakeCategory: MistakeCategory =
+          gradingStatus !== "graded"
+            ? "None"
+            : !item.attempted
+              ? ev?.mistakeCategory === "Time Pressure"
+                ? "Time Pressure"
+                : "Unattempted / Skipped"
+              : scoreOutOf10 > 6
+                ? "None"
+                : ev?.mistakeCategory && ev.mistakeCategory !== "None"
+                  ? ev.mistakeCategory
+                  : inferMistakeCategory(
+                      scoreOutOf10,
+                      item.attempted,
+                      item.timeSpentSeconds,
+                      item.targetTimeSeconds
+                    );
 
         return {
           questionId: item.questionId,

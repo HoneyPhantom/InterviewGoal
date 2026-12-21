@@ -1,12 +1,13 @@
 import { computeTimeQuadrant, getQuestionTitle } from "@/lib/presets";
 import { getRoadmapForRole } from "@/lib/roadmap";
-import type {
-  AnalysisReport,
-  DifficultyLevel,
-  JobRole,
-  MistakeCategory,
-  MockTest,
-  QuestionRecord,
+import {
+  getMistakeCategoryColor,
+  type AnalysisReport,
+  type DifficultyLevel,
+  type JobRole,
+  type MistakeCategory,
+  type MockTest,
+  type QuestionRecord,
 } from "@/types/domain";
 
 export type PeriodTimeframe = "week" | "month" | "year" | "mocks";
@@ -76,15 +77,9 @@ export interface DifficultyStatPoint {
   attempts: number;
 }
 
-export interface MistakeTrendPoint {
+export type MistakeTrendPoint = Record<string, string | number> & {
   label: string;
-  "Missed Edge Cases": number;
-  "Conceptual Gap": number;
-  "Time Pressure": number;
-  "Unclear Structure": number;
-  "Suboptimal Complexity": number;
-  "Weak Trade-offs": number;
-}
+};
 
 export interface DashboardAnalytics {
   summary: {
@@ -122,6 +117,7 @@ export interface DashboardAnalytics {
   }>;
   errorPie: ErrorPieSlice[];
   mistakeTrend: MistakeTrendPoint[];
+  mistakeTrendKeys: string[];
   topicMastery: Array<{
     topicId: string;
     topic: string;
@@ -338,42 +334,18 @@ export function computeDashboardAnalytics(
 
   const totalAttempts = roleQuestions.reduce((s, q) => s + q.attemptCount, 0);
 
-  // Error Root-Cause Pareto + Error Pie + Error Trend across Mocks
-  const ERROR_COLORS = [
-    "#F2541B",
-    "#1557C0",
-    "#0A224E",
-    "#FB8C59",
-    "#0CA84B",
-    "#3B82F6",
-    "#64748B",
-  ];
+  // Error Root-Cause Pareto + Error Pie + Dynamic Error Trend across Mocks
   const mistakeCounts = new Map<MistakeCategory, number>();
-  const mistakeTrend: MistakeTrendPoint[] = [];
-
-  sortedAnalyses.forEach((report, idx) => {
-    const pt: MistakeTrendPoint = {
-      label: `#${idx + 1}`,
-      "Missed Edge Cases": 0,
-      "Conceptual Gap": 0,
-      "Time Pressure": 0,
-      "Unclear Structure": 0,
-      "Suboptimal Complexity": 0,
-      "Weak Trade-offs": 0,
-    };
+  for (const report of sortedAnalyses) {
     for (const ev of report.questionEvaluations) {
       if (ev.mistakeCategory && ev.mistakeCategory !== "None") {
         mistakeCounts.set(
           ev.mistakeCategory,
           (mistakeCounts.get(ev.mistakeCategory) ?? 0) + 1
         );
-        if (ev.mistakeCategory in pt) {
-          pt[ev.mistakeCategory as keyof Omit<MistakeTrendPoint, "label">] += 1;
-        }
       }
     }
-    mistakeTrend.push(pt);
-  });
+  }
 
   const sortedMistakes = Array.from(mistakeCounts.entries()).sort(
     (a, b) => b[1] - a[1]
@@ -395,9 +367,35 @@ export function computeDashboardAnalytics(
       category,
       count,
       pct: Math.round((count / totalMistakes) * 100),
-      color: ERROR_COLORS[idx % ERROR_COLORS.length],
+      color: getMistakeCategoryColor(category, idx),
     })
   );
+
+  const topTrendCats = sortedMistakes.slice(0, 7).map(([c]) => c);
+  const hasOtherErrors = sortedMistakes.length > 7;
+  const mistakeTrendKeys: string[] = hasOtherErrors
+    ? [...topTrendCats, "Other Errors"]
+    : [...topTrendCats];
+  const topCatSet = new Set<string>(topTrendCats);
+
+  const mistakeTrend: MistakeTrendPoint[] = sortedAnalyses.map((report, idx) => {
+    const pt: MistakeTrendPoint = {
+      label: `#${idx + 1}`,
+    };
+    for (const k of mistakeTrendKeys) {
+      pt[k] = 0;
+    }
+    for (const ev of report.questionEvaluations) {
+      if (ev.mistakeCategory && ev.mistakeCategory !== "None") {
+        if (topCatSet.has(ev.mistakeCategory)) {
+          pt[ev.mistakeCategory] = Number(pt[ev.mistakeCategory] || 0) + 1;
+        } else if (hasOtherErrors) {
+          pt["Other Errors"] = Number(pt["Other Errors"] || 0) + 1;
+        }
+      }
+    }
+    return pt;
+  });
 
   // Topic Mastery, Strengths & Improvement Areas
   const topicMap = new Map<
@@ -635,6 +633,7 @@ export function computeDashboardAnalytics(
     mistakePareto,
     errorPie,
     mistakeTrend,
+    mistakeTrendKeys,
     topicMastery,
     weakestTopics,
     performanceTrend,

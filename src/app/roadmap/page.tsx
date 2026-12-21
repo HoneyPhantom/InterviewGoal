@@ -5,25 +5,32 @@ import {
   Database,
   FileJson,
   Loader2,
+  Pencil,
   Play,
+  Search,
   Share2,
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
+import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
 import { RoadmapTree } from "@/components/RoadmapTree";
 import { getQuestionTitle } from "@/lib/presets";
 import { LEAF_BY_ID } from "@/lib/roadmap";
-import type { MockTest } from "@/types/domain";
+import type { MockTest, QuestionRecord } from "@/types/domain";
 
 export default function RoadmapPage() {
   const router = useRouter();
   const { user, activeRole, questions, refreshBootstrap } = useApp();
   const [selectedLeafId, setSelectedLeafId] = useState<string | "ALL">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [launching, setLaunching] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
 
   const roleQuestions = useMemo(
@@ -35,9 +42,24 @@ export default function RoadmapPage() {
   );
 
   const displayedQuestions = useMemo(() => {
-    if (selectedLeafId === "ALL") return roleQuestions;
-    return roleQuestions.filter((q) => q.topicId === selectedLeafId);
-  }, [roleQuestions, selectedLeafId]);
+    const byLeaf =
+      selectedLeafId === "ALL"
+        ? roleQuestions
+        : roleQuestions.filter((q) => q.topicId === selectedLeafId);
+    const term = searchQuery.trim().toLowerCase();
+    if (!term) return byLeaf;
+    return byLeaf.filter(
+      (q) =>
+        q.question.toLowerCase().includes(term) ||
+        q.idealAnswer.toLowerCase().includes(term) ||
+        q.topic.toLowerCase().includes(term) ||
+        q.subtopic.toLowerCase().includes(term) ||
+        q.difficulty.toLowerCase().includes(term) ||
+        q.sourceLabel.toLowerCase().includes(term) ||
+        (q.dailyDate || "").toLowerCase().includes(term) ||
+        q.keyPoints.some((kp) => kp.toLowerCase().includes(term))
+    );
+  }, [roleQuestions, selectedLeafId, searchQuery]);
 
   const selectedLeaf =
     selectedLeafId === "ALL" ? null : LEAF_BY_ID.get(selectedLeafId) ?? null;
@@ -138,8 +160,8 @@ export default function RoadmapPage() {
 
       {/* Selected Leaf or Entire Question Bank Panel */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-950">
+          <div className="flex flex-wrap items-center gap-2">
             <Database className="h-4 w-4 text-[#1557C0]" />
             <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
               {selectedLeaf
@@ -153,20 +175,33 @@ export default function RoadmapPage() {
               </span>
             )}
           </div>
-          {selectedLeaf && (
-            <button
-              type="button"
-              onClick={() => setSelectedLeafId("ALL")}
-              className="text-xs font-bold text-[#1557C0] hover:underline dark:text-sky-300"
-            >
-              Show All
-            </button>
-          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search question, answer, key points..."
+                className="w-60 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
+              />
+            </div>
+            {selectedLeaf && (
+              <button
+                type="button"
+                onClick={() => setSelectedLeafId("ALL")}
+                className="text-xs font-bold text-[#1557C0] hover:underline dark:text-sky-300"
+              >
+                Show All
+              </button>
+            )}
+          </div>
         </div>
 
         {displayedQuestions.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No questions in this topic yet.
+            No questions match this topic/search filter.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -235,14 +270,25 @@ export default function RoadmapPage() {
                       )}
                     </td>
                     {user?.isAdmin && (
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteQuestion(q.id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingQuestion(q)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#EEF4FF] hover:text-[#1557C0]"
+                            title="Edit Question"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuestion(q.id)}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
+                            title="Delete Question"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -257,6 +303,12 @@ export default function RoadmapPage() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={refreshBootstrap}
+      />
+
+      <EditQuestionModal
+        question={editingQuestion}
+        onClose={() => setEditingQuestion(null)}
+        onSaved={refreshBootstrap}
       />
     </div>
   );

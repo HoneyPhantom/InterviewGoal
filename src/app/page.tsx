@@ -45,7 +45,7 @@ import { useApp } from "@/components/AppContext";
 import { ImprovementGuide } from "@/components/ImprovementGuide";
 import { PeriodProgressionChart } from "@/components/PeriodProgressionChart";
 import { computeDashboardAnalytics } from "@/lib/analytics";
-import type { MockTest } from "@/types/domain";
+import { getMistakeCategoryColor, type MockTest } from "@/types/domain";
 
 const QUADRANT_COLORS: Record<string, string> = {
   fast_and_strong: "#0CA84B",
@@ -484,22 +484,14 @@ export default function DashboardPage() {
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar
-                    dataKey="Conceptual Gap"
-                    stackId="err"
-                    fill="#F2541B"
-                  />
-                  <Bar
-                    dataKey="Missed Edge Cases"
-                    stackId="err"
-                    fill="#FB8C59"
-                  />
-                  <Bar dataKey="Time Pressure" stackId="err" fill="#1557C0" />
-                  <Bar
-                    dataKey="Unclear Structure"
-                    stackId="err"
-                    fill="#0A224E"
-                  />
+                  {analytics.mistakeTrendKeys.map((category, idx) => (
+                    <Bar
+                      key={category}
+                      dataKey={category}
+                      stackId="err"
+                      fill={getMistakeCategoryColor(category, idx)}
+                    />
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             )}

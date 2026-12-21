@@ -1,9 +1,67 @@
 import { GoogleGenAI } from "@google/genai/web";
 import { z } from "zod";
-import type { CodeLanguage, DifficultyLevel } from "../src/types/domain";
+import {
+  MISTAKE_CATEGORIES,
+  type CodeLanguage,
+  type DifficultyLevel,
+  type MistakeCategory,
+} from "../src/types/domain";
 
 const PRIMARY_GRADING_MODEL = "gemini-3.5-flash-lite";
 const FALLBACK_GRADING_MODEL = "gemini-3.1-flash-lite";
+
+const MISTAKE_CATEGORY_BY_LOWER = new Map<string, MistakeCategory>(
+  MISTAKE_CATEGORIES.map((c) => [c.toLowerCase(), c])
+);
+
+export function normalizeMistakeCategory(
+  raw: string | undefined,
+  scoreOutOf10: number,
+  attempted: boolean
+): MistakeCategory {
+  if (!attempted) return "Unattempted / Skipped";
+  if (scoreOutOf10 > 6) return "None";
+  const trimmed = (raw || "").trim().toLowerCase();
+  const exact = MISTAKE_CATEGORY_BY_LOWER.get(trimmed);
+  if (exact && exact !== "None") return exact;
+  if (trimmed.includes("edge")) return "Missed Edge Cases";
+  if (trimmed.includes("complex")) return "Suboptimal Complexity";
+  if (trimmed.includes("cache") || trimmed.includes("memory"))
+    return "Memory / Cache Inefficiency";
+  if (
+    trimmed.includes("concurr") ||
+    trimmed.includes("lock") ||
+    trimmed.includes("race") ||
+    trimmed.includes("atomic")
+  )
+    return "Concurrency / Race Condition";
+  if (trimmed.includes("math") || trimmed.includes("deriv"))
+    return "Math / Derivation Error";
+  if (trimmed.includes("numer") || trimmed.includes("float"))
+    return "Numerical Instability";
+  if (trimmed.includes("trade")) return "Weak Trade-offs";
+  if (trimmed.includes("system") || trimmed.includes("bottleneck"))
+    return "System Design Bottleneck";
+  if (trimmed.includes("structure") && trimmed.includes("data"))
+    return "Incorrect Data Structure / Algorithm";
+  if (trimmed.includes("proof") || trimmed.includes("intuit"))
+    return "Incomplete Proof / Intuition";
+  if (trimmed.includes("api") || trimmed.includes("schema"))
+    return "API / Schema Design Flaw";
+  if (trimmed.includes("syntax") || trimmed.includes("bug"))
+    return "Syntax / Implementation Bug";
+  if (trimmed.includes("unclear") || trimmed.includes("clarity"))
+    return "Unclear Structure";
+  if (trimmed.includes("shallow")) return "Shallow Explanation";
+  if (trimmed.includes("assum")) return "Assumptions Not Stated";
+  if (trimmed.includes("latenc") || trimmed.includes("net"))
+    return "Low-Latency / Networking Miss";
+  if (trimmed.includes("overfit") || trimmed.includes("bias"))
+    return "Overfitting / Stat Bias";
+  if (trimmed.includes("codebase")) return "Codebase Context Miss";
+  if (trimmed.includes("time")) return "Time Pressure";
+  return "Conceptual Gap";
+}
 
 export class GeminiRateLimitError extends Error {
   readonly status = 429;
@@ -30,7 +88,12 @@ function isRetryableToFallback(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   if (isRateLimitError(err)) return true;
   const e = err as { status?: number; message?: string };
-  if (e.status === 404 || e.status === 503 || e.status === 504 || e.status === 500) {
+  if (
+    e.status === 404 ||
+    e.status === 503 ||
+    e.status === 504 ||
+    e.status === 500
+  ) {
     return true;
   }
   const msg = (e.message || "").toLowerCase();
@@ -48,6 +111,7 @@ function isRetryableToFallback(err: unknown): boolean {
 const GradingResultItemSchema = z.object({
   questionId: z.string(),
   score: z.number().min(0).max(10),
+  mistakeCategory: z.string().optional(),
   strengths: z.array(z.string()),
   missingPoints: z.array(z.string()),
   improvedAnswer: z.string(),
@@ -59,7 +123,18 @@ const GradingResponseSchema = z.object({
   results: z.array(GradingResultItemSchema),
 });
 
-export type GeminiGradingOutput = z.infer<typeof GradingResponseSchema> & {
+export type GeminiGradingOutput = Omit<
+  z.infer<typeof GradingResponseSchema>,
+  "results"
+> & {
+  results: Array<{
+    questionId: string;
+    score: number;
+    mistakeCategory: MistakeCategory;
+    strengths: string[];
+    missingPoints: string[];
+    improvedAnswer: string;
+  }>;
   modelUsed: string;
 };
 
@@ -85,6 +160,10 @@ const GRADING_JSON_SCHEMA = {
             minimum: 0,
             maximum: 10,
           },
+          mistakeCategory: {
+            type: "string",
+            enum: [...MISTAKE_CATEGORIES],
+          },
           strengths: {
             type: "array",
             items: { type: "string" },
@@ -100,6 +179,7 @@ const GRADING_JSON_SCHEMA = {
         required: [
           "questionId",
           "score",
+          "mistakeCategory",
           "strengths",
           "missingPoints",
           "improvedAnswer",
@@ -180,7 +260,11 @@ Rules:
 - Score each question strictly from 0 to 10 (unattempted questions MUST be scored 0).
 - Compute overallScore from 0 to 100 matching the average quality across all questions (unattempted counts as 0).
 - Write summaryFeedback in 2–3 crisp, actionable sentences.
-- For every questionId, return strengths, missingPoints (referencing any missed keyPoints), and a concise improvedAnswer.
+- For every questionId, diagnose the primary mistakeCategory strictly from the allowed enum:
+  * If unattempted/blank: "Unattempted / Skipped" (or "Time Pressure" if timing ran out across the test).
+  * If score >= 7 (strong/passing answer): "None".
+  * If score <= 6: choose the MOST SPECIFIC root cause matching the candidate's flaw (e.g., "Suboptimal Complexity", "Memory / Cache Inefficiency", "Concurrency / Race Condition", "Math / Derivation Error", "Numerical Instability", "Missed Edge Cases", "Weak Trade-offs", "System Design Bottleneck", "Incorrect Data Structure / Algorithm", "Incomplete Proof / Intuition", "API / Schema Design Flaw", "Syntax / Implementation Bug", "Shallow Explanation", "Unclear Structure", "Assumptions Not Stated", "Low-Latency / Networking Miss", "Overfitting / Stat Bias", "Time Pressure", or "Conceptual Gap").
+- Return strengths, missingPoints (referencing any missed keyPoints), and a concise improvedAnswer.
 - Return strictly valid JSON matching the schema.`;
 
   const input = `Mock Exam: ${params.mockTitle}\nTotal Questions: ${params.items.length}\n\n${itemsBlock}`;
@@ -216,6 +300,9 @@ Rules:
           return {
             questionId: item.questionId,
             score: 0,
+            mistakeCategory: (item.attempted
+              ? "Conceptual Gap"
+              : "Unattempted / Skipped") as MistakeCategory,
             strengths: [],
             missingPoints: item.attempted
               ? ["Could not match grading result"]
@@ -223,11 +310,20 @@ Rules:
             improvedAnswer: item.idealAnswer,
           };
         }
+        const normalizedScore = item.attempted
+          ? Math.max(0, Math.min(10, Math.round(found.score)))
+          : 0;
         return {
-          ...found,
-          score: item.attempted
-            ? Math.max(0, Math.min(10, Math.round(found.score)))
-            : 0,
+          questionId: item.questionId,
+          score: normalizedScore,
+          mistakeCategory: normalizeMistakeCategory(
+            found.mistakeCategory,
+            normalizedScore,
+            item.attempted
+          ),
+          strengths: found.strengths,
+          missingPoints: found.missingPoints,
+          improvedAnswer: found.improvedAnswer,
         };
       });
 

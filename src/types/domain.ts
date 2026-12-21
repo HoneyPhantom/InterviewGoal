@@ -16,15 +16,81 @@ export type PaletteState =
   | "marked_for_review"
   | "answered_and_marked";
 
-export type MistakeCategory =
-  | "Missed Edge Cases"
-  | "Suboptimal Complexity"
-  | "Weak Trade-offs"
-  | "Unclear Structure"
-  | "Codebase Context Miss"
-  | "Time Pressure"
-  | "Conceptual Gap"
-  | "None";
+export const ERROR_MISTAKE_CATEGORIES = [
+  "Conceptual Gap",
+  "Missed Edge Cases",
+  "Suboptimal Complexity",
+  "Memory / Cache Inefficiency",
+  "Concurrency / Race Condition",
+  "Math / Derivation Error",
+  "Numerical Instability",
+  "Weak Trade-offs",
+  "System Design Bottleneck",
+  "Incorrect Data Structure / Algorithm",
+  "Incomplete Proof / Intuition",
+  "API / Schema Design Flaw",
+  "Syntax / Implementation Bug",
+  "Unclear Structure",
+  "Shallow Explanation",
+  "Assumptions Not Stated",
+  "Low-Latency / Networking Miss",
+  "Overfitting / Stat Bias",
+  "Codebase Context Miss",
+  "Time Pressure",
+  "Unattempted / Skipped",
+] as const;
+
+export const MISTAKE_CATEGORIES = [
+  ...ERROR_MISTAKE_CATEGORIES,
+  "None",
+] as const;
+
+export type MistakeCategory = (typeof MISTAKE_CATEGORIES)[number];
+
+const MISTAKE_COLOR_MAP: Record<string, string> = {
+  "Conceptual Gap": "#F2541B",
+  "Missed Edge Cases": "#FB8C59",
+  "Suboptimal Complexity": "#1557C0",
+  "Memory / Cache Inefficiency": "#0A224E",
+  "Concurrency / Race Condition": "#7C3AED",
+  "Math / Derivation Error": "#DC2626",
+  "Numerical Instability": "#D97706",
+  "Weak Trade-offs": "#0EA5E9",
+  "System Design Bottleneck": "#2563EB",
+  "Incorrect Data Structure / Algorithm": "#E11D48",
+  "Incomplete Proof / Intuition": "#9333EA",
+  "API / Schema Design Flaw": "#0284C7",
+  "Syntax / Implementation Bug": "#EA580C",
+  "Unclear Structure": "#475569",
+  "Shallow Explanation": "#64748B",
+  "Assumptions Not Stated": "#0D9488",
+  "Low-Latency / Networking Miss": "#1D4ED8",
+  "Overfitting / Stat Bias": "#B45309",
+  "Codebase Context Miss": "#4F46E5",
+  "Time Pressure": "#0891B2",
+  "Unattempted / Skipped": "#94A3B8",
+  None: "#0CA84B",
+};
+
+const FALLBACK_MISTAKE_PALETTE = [
+  "#F2541B",
+  "#1557C0",
+  "#0A224E",
+  "#FB8C59",
+  "#7C3AED",
+  "#0EA5E9",
+  "#D97706",
+  "#0D9488",
+  "#E11D48",
+  "#475569",
+];
+
+export function getMistakeCategoryColor(category: string, index = 0): string {
+  return (
+    MISTAKE_COLOR_MAP[category] ||
+    FALLBACK_MISTAKE_PALETTE[index % FALLBACK_MISTAKE_PALETTE.length]
+  );
+}
 
 export type TimeQuadrant =
   | "fast_and_strong"
