@@ -39,7 +39,9 @@ export default function RemixPage() {
   const [manualSelection, setManualSelection] = useState<Set<string> | null>(
     null
   );
-  const [timeLimitMinutes, setTimeLimitMinutes] = useState(30);
+  const [timeLimitOverride, setTimeLimitOverride] = useState<number | null>(
+    null
+  );
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,6 +87,16 @@ export default function RemixPage() {
     return filteredEligible.slice(0, clampedCount).map((q) => q.id);
   }, [manualSelection, activeSelection, filteredEligible, clampedCount]);
 
+  const suggestedMinutes = useMemo(() => {
+    const idSet = new Set(finalQuestionIds);
+    const total = filteredEligible
+      .filter((q) => idSet.has(q.id))
+      .reduce((sum, q) => sum + (q.solveTimeMinutes || 10), 0);
+    return Math.min(180, Math.max(10, total));
+  }, [finalQuestionIds, filteredEligible]);
+
+  const timeLimitMinutes = timeLimitOverride ?? suggestedMinutes;
+
   const toggleDifficulty = (diff: DifficultyLevel) => {
     setSelectedDiffs((prev) => {
       if (prev.includes(diff)) {
@@ -97,6 +109,7 @@ export default function RemixPage() {
   const applyRangePreset = (diffs: DifficultyLevel[]) => {
     setSelectedDiffs(diffs);
     setManualSelection(null);
+    setTimeLimitOverride(null);
   };
 
   const toggleId = (id: string) => {
@@ -104,6 +117,7 @@ export default function RemixPage() {
     if (base.has(id)) base.delete(id);
     else base.add(id);
     setManualSelection(base);
+    setTimeLimitOverride(null);
   };
 
   const handleLaunchRemix = async () => {
@@ -255,7 +269,7 @@ export default function RemixPage() {
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {q.topic} • {q.difficulty}
+                            {q.topic} • {q.difficulty} • ~{q.solveTimeMinutes}m
                           </span>
                           {q.flaggedDifficult && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-[#FFF3EE] px-2 py-0.5 font-semibold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
@@ -350,7 +364,7 @@ export default function RemixPage() {
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setQuestionCount(val);
-                    setTimeLimitMinutes(Math.max(10, val * 7));
+                    setTimeLimitOverride(null);
                   }}
                   className="w-full disabled:opacity-40"
                 />
@@ -364,7 +378,7 @@ export default function RemixPage() {
                         onClick={() => {
                           setManualSelection(null);
                           setQuestionCount(n);
-                          setTimeLimitMinutes(Math.max(10, n * 7));
+                          setTimeLimitOverride(null);
                         }}
                         className={`rounded-lg border px-2.5 py-1 ${
                           !manualSelection && clampedCount === n
@@ -381,9 +395,7 @@ export default function RemixPage() {
                       onClick={() => {
                         setManualSelection(null);
                         setQuestionCount(filteredEligible.length);
-                        setTimeLimitMinutes(
-                          Math.min(180, Math.max(10, filteredEligible.length * 7))
-                        );
+                        setTimeLimitOverride(null);
                       }}
                       className="rounded-lg border border-slate-200 px-2.5 py-1 dark:border-slate-700"
                     >
@@ -401,6 +413,15 @@ export default function RemixPage() {
                   </span>
                   <span className="font-mono text-[#1557C0] dark:text-sky-300">
                     {timeLimitMinutes} min
+                    {timeLimitOverride !== null && (
+                      <button
+                        type="button"
+                        onClick={() => setTimeLimitOverride(null)}
+                        className="ml-2 underline"
+                      >
+                        Reset
+                      </button>
+                    )}
                   </span>
                 </label>
                 <input
@@ -409,7 +430,7 @@ export default function RemixPage() {
                   max={180}
                   step={5}
                   value={timeLimitMinutes}
-                  onChange={(e) => setTimeLimitMinutes(Number(e.target.value))}
+                  onChange={(e) => setTimeLimitOverride(Number(e.target.value))}
                   className="w-full"
                 />
               </div>

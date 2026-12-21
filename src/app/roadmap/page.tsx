@@ -198,7 +198,12 @@ export default function RoadmapPage() {
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
                       {q.topic}
                     </td>
-                    <td className="px-4 py-3 font-bold">{q.difficulty}</td>
+                    <td className="px-4 py-3 font-bold whitespace-nowrap">
+                      {q.difficulty}{" "}
+                      <span className="font-mono text-[11px] font-semibold text-slate-500">
+                        ~{q.solveTimeMinutes}m
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-xs">
                       <div className="flex flex-wrap gap-1">
                         {q.forSwe && (

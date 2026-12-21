@@ -9,6 +9,42 @@ import type {
   QuestionRecord,
 } from "@/types/domain";
 
+export type PeriodTimeframe = "week" | "month" | "year" | "mocks";
+
+export interface PeriodPoint {
+  key: string;
+  label: string;
+  fullTitle: string;
+  overallScore: number | null;
+  accuracyPercent: number | null;
+  scoreDelta: number;
+  accuracyDelta: number;
+  mocksCount: number;
+  questionsSolved: number;
+  errorsCount: number;
+}
+
+export interface PeriodAnalytics {
+  period: PeriodTimeframe;
+  periodLabel: string;
+  points: PeriodPoint[];
+  summary: {
+    mocksCount: number;
+    questionsSolved: number;
+    errorsCount: number;
+    avgScore: number;
+    avgAccuracy: number;
+    netScoreDelta: number | null;
+  };
+}
+
+export interface ErrorPieSlice {
+  category: string;
+  count: number;
+  pct: number;
+  color: string;
+}
+
 export interface MockProgressionPoint {
   index: number;
   mockId: string;
@@ -23,6 +59,7 @@ export interface MockProgressionPoint {
   avgTimePerQuestionSec: number;
   attemptedCount: number;
   totalQuestions: number;
+  errorsCount: number;
 }
 
 export interface BranchRadarPoint {
@@ -60,6 +97,7 @@ export interface DashboardAnalytics {
     latestScoreDelta: number | null;
     weakQuestionsCount: number;
     currentStreakDays: number;
+    totalErrorsCount: number;
   };
   mockProgression: MockProgressionPoint[];
   branchRadar: BranchRadarPoint[];
@@ -82,6 +120,7 @@ export interface DashboardAnalytics {
     count: number;
     cumulativePct: number;
   }>;
+  errorPie: ErrorPieSlice[];
   mistakeTrend: MistakeTrendPoint[];
   topicMastery: Array<{
     topicId: string;
@@ -266,6 +305,9 @@ export function computeDashboardAnalytics(
       const avgTime = Math.round(
         a.totalTimeTakenSeconds / Math.max(1, a.totalQuestions)
       );
+      const errorsCount = a.questionEvaluations.filter(
+        (e) => e.mistakeCategory && e.mistakeCategory !== "None"
+      ).length;
       return {
         index: idx + 1,
         mockId: a.mockId,
@@ -284,6 +326,7 @@ export function computeDashboardAnalytics(
         avgTimePerQuestionSec: avgTime,
         attemptedCount: a.attemptedCount,
         totalQuestions: a.totalQuestions,
+        errorsCount,
       };
     }
   );
@@ -295,7 +338,16 @@ export function computeDashboardAnalytics(
 
   const totalAttempts = roleQuestions.reduce((s, q) => s + q.attemptCount, 0);
 
-  // Error Root-Cause Pareto + Error Trend across Mocks
+  // Error Root-Cause Pareto + Error Pie + Error Trend across Mocks
+  const ERROR_COLORS = [
+    "#F2541B",
+    "#1557C0",
+    "#0A224E",
+    "#FB8C59",
+    "#0CA84B",
+    "#3B82F6",
+    "#64748B",
+  ];
   const mistakeCounts = new Map<MistakeCategory, number>();
   const mistakeTrend: MistakeTrendPoint[] = [];
 
@@ -326,7 +378,8 @@ export function computeDashboardAnalytics(
   const sortedMistakes = Array.from(mistakeCounts.entries()).sort(
     (a, b) => b[1] - a[1]
   );
-  const totalMistakes = sortedMistakes.reduce((s, [, c]) => s + c, 0) || 1;
+  const rawTotalMistakes = sortedMistakes.reduce((s, [, c]) => s + c, 0);
+  const totalMistakes = rawTotalMistakes || 1;
   let runningMistakes = 0;
   const mistakePareto = sortedMistakes.map(([category, count]) => {
     runningMistakes += count;
@@ -336,6 +389,15 @@ export function computeDashboardAnalytics(
       cumulativePct: Math.round((runningMistakes / totalMistakes) * 100),
     };
   });
+
+  const errorPie: ErrorPieSlice[] = sortedMistakes.map(
+    ([category, count], idx) => ({
+      category,
+      count,
+      pct: Math.round((count / totalMistakes) * 100),
+      color: ERROR_COLORS[idx % ERROR_COLORS.length],
+    })
+  );
 
   // Topic Mastery, Strengths & Improvement Areas
   const topicMap = new Map<
@@ -550,6 +612,7 @@ export function computeDashboardAnalytics(
       (q.attemptCount > 0 && (q.lastScore ?? q.avgScore) <= 60) ||
       q.flaggedDifficult
   ).length;
+  const totalErrorsCount = sortedMistakes.reduce((s, [, c]) => s + c, 0);
 
   return {
     summary: {
@@ -562,6 +625,7 @@ export function computeDashboardAnalytics(
       latestScoreDelta,
       weakQuestionsCount,
       currentStreakDays: streak,
+      totalErrorsCount,
     },
     mockProgression,
     branchRadar,
@@ -569,11 +633,267 @@ export function computeDashboardAnalytics(
     strongestTopics,
     improvementAreas,
     mistakePareto,
+    errorPie,
     mistakeTrend,
     topicMastery,
     weakestTopics,
     performanceTrend,
     timeVsScore,
     heatmap,
+  };
+}
+
+function toLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function computePeriodAnalytics(
+  mocks: MockTest[],
+  analyses: AnalysisReport[],
+  role: JobRole,
+  period: PeriodTimeframe
+): PeriodAnalytics {
+  const roleAnalyses = analyses
+    .filter((a) => a.role === role && a.gradingStatus === "graded")
+    .sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+  const roleMocks = mocks.filter((m) => m.role === role);
+
+  if (period === "mocks") {
+    let prevScore: number | null = null;
+    let prevAcc: number | null = null;
+    const points: PeriodPoint[] = roleAnalyses.map((a, idx) => {
+      const errorsCount = a.questionEvaluations.filter(
+        (e) => e.mistakeCategory && e.mistakeCategory !== "None"
+      ).length;
+      const scoreDelta = prevScore !== null ? a.overallScore - prevScore : 0;
+      const accuracyDelta = prevAcc !== null ? a.accuracyPercent - prevAcc : 0;
+      prevScore = a.overallScore;
+      prevAcc = a.accuracyPercent;
+      return {
+        key: a.mockId,
+        label: `#${idx + 1}`,
+        fullTitle: a.mockTitle,
+        overallScore: a.overallScore,
+        accuracyPercent: a.accuracyPercent,
+        scoreDelta,
+        accuracyDelta,
+        mocksCount: 1,
+        questionsSolved: a.attemptedCount,
+        errorsCount,
+      };
+    });
+    const first = points[0];
+    const last = points[points.length - 1];
+    return {
+      period,
+      periodLabel: "All Completed Mocks",
+      points,
+      summary: {
+        mocksCount: roleAnalyses.length,
+        questionsSolved: points.reduce((s, p) => s + p.questionsSolved, 0),
+        errorsCount: points.reduce((s, p) => s + p.errorsCount, 0),
+        avgScore:
+          roleAnalyses.length > 0
+            ? Math.round(
+                roleAnalyses.reduce((s, a) => s + a.overallScore, 0) /
+                  roleAnalyses.length
+              )
+            : 0,
+        avgAccuracy:
+          roleAnalyses.length > 0
+            ? Math.round(
+                roleAnalyses.reduce((s, a) => s + a.accuracyPercent, 0) /
+                  roleAnalyses.length
+              )
+            : 0,
+        netScoreDelta:
+          points.length > 1 && first?.overallScore !== null && last?.overallScore !== null
+            ? last.overallScore - first.overallScore
+            : null,
+      },
+    };
+  }
+
+  const now = new Date();
+  const buckets: Array<{ key: string; label: string; fullTitle: string }> = [];
+  let periodLabel = "";
+
+  if (period === "week") {
+    const dayOfWeek = (now.getDay() + 6) % 7; // Mon=0 .. Sun=6
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
+    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      buckets.push({
+        key: toLocalDateKey(d),
+        label: `${dayNames[i]} ${d.getDate()}`,
+        fullTitle: d.toLocaleDateString(undefined, {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        }),
+      });
+    }
+    periodLabel = "Current Week (Mon – Sun)";
+  } else if (period === "month") {
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const shortMonth = now.toLocaleDateString(undefined, { month: "short" });
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(y, m, day);
+      buckets.push({
+        key: toLocalDateKey(d),
+        label: `${day}`,
+        fullTitle: `${shortMonth} ${day}, ${y}`,
+      });
+    }
+    periodLabel = now.toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+  } else {
+    const y = now.getFullYear();
+    const monthNames = [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "May",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+    ];
+    for (let m = 0; m < 12; m++) {
+      const mm = String(m + 1).padStart(2, "0");
+      buckets.push({
+        key: `${y}-${mm}`,
+        label: monthNames[m],
+        fullTitle: `${monthNames[m]} ${y}`,
+      });
+    }
+    periodLabel = `Year ${y}`;
+  }
+
+  const bucketStats = new Map<
+    string,
+    {
+      scoreSum: number;
+      accSum: number;
+      gradedCount: number;
+      mocksCount: number;
+      questionsSolved: number;
+      errorsCount: number;
+    }
+  >();
+
+  for (const b of buckets) {
+    bucketStats.set(b.key, {
+      scoreSum: 0,
+      accSum: 0,
+      gradedCount: 0,
+      mocksCount: 0,
+      questionsSolved: 0,
+      errorsCount: 0,
+    });
+  }
+
+  const toKey = (iso: string) => {
+    const d = new Date(iso);
+    return period === "year"
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+      : toLocalDateKey(d);
+  };
+
+  for (const a of roleAnalyses) {
+    const key = toKey(a.createdAt);
+    const stat = bucketStats.get(key);
+    if (!stat) continue;
+    stat.scoreSum += a.overallScore;
+    stat.accSum += a.accuracyPercent;
+    stat.gradedCount += 1;
+    stat.questionsSolved += a.attemptedCount;
+    stat.errorsCount += a.questionEvaluations.filter(
+      (e) => e.mistakeCategory && e.mistakeCategory !== "None"
+    ).length;
+  }
+
+  for (const m of roleMocks) {
+    const key = toKey(m.createdAt);
+    const stat = bucketStats.get(key);
+    if (!stat) continue;
+    stat.mocksCount += 1;
+  }
+
+  let prevActiveScore: number | null = null;
+  let prevActiveAcc: number | null = null;
+  let totalScoreSum = 0;
+  let totalAccSum = 0;
+  let totalGraded = 0;
+
+  const points: PeriodPoint[] = buckets.map((b) => {
+    const st = bucketStats.get(b.key)!;
+    const avgBucketScore =
+      st.gradedCount > 0 ? Math.round(st.scoreSum / st.gradedCount) : null;
+    const avgBucketAcc =
+      st.gradedCount > 0 ? Math.round(st.accSum / st.gradedCount) : null;
+    const scoreDelta =
+      avgBucketScore !== null && prevActiveScore !== null
+        ? avgBucketScore - prevActiveScore
+        : 0;
+    const accuracyDelta =
+      avgBucketAcc !== null && prevActiveAcc !== null
+        ? avgBucketAcc - prevActiveAcc
+        : 0;
+    if (avgBucketScore !== null) {
+      prevActiveScore = avgBucketScore;
+      prevActiveAcc = avgBucketAcc;
+      totalScoreSum += st.scoreSum;
+      totalAccSum += st.accSum;
+      totalGraded += st.gradedCount;
+    }
+    return {
+      key: b.key,
+      label: b.label,
+      fullTitle: b.fullTitle,
+      overallScore: avgBucketScore,
+      accuracyPercent: avgBucketAcc,
+      scoreDelta,
+      accuracyDelta,
+      mocksCount: Math.max(st.mocksCount, st.gradedCount),
+      questionsSolved: st.questionsSolved,
+      errorsCount: st.errorsCount,
+    };
+  });
+
+  const activePoints = points.filter((p) => p.overallScore !== null);
+  const netScoreDelta =
+    activePoints.length > 1
+      ? (activePoints[activePoints.length - 1].overallScore ?? 0) -
+        (activePoints[0].overallScore ?? 0)
+      : null;
+
+  return {
+    period,
+    periodLabel,
+    points,
+    summary: {
+      mocksCount: points.reduce((s, p) => s + p.mocksCount, 0),
+      questionsSolved: points.reduce((s, p) => s + p.questionsSolved, 0),
+      errorsCount: points.reduce((s, p) => s + p.errorsCount, 0),
+      avgScore: totalGraded > 0 ? Math.round(totalScoreSum / totalGraded) : 0,
+      avgAccuracy: totalGraded > 0 ? Math.round(totalAccSum / totalGraded) : 0,
+      netScoreDelta,
+    },
   };
 }

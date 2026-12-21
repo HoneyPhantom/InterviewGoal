@@ -77,8 +77,15 @@ function CreateMockContent() {
   );
 
   const [dailyTimeLimit, setDailyTimeLimit] = useState<number | null>(null);
-  const resolvedDailyMinutes =
-    dailyTimeLimit ?? Math.max(10, dailyQuestions.length * 7);
+  const dailySuggestedMinutes = useMemo(
+    () =>
+      Math.max(
+        10,
+        dailyQuestions.reduce((sum, q) => sum + (q.solveTimeMinutes || 10), 0)
+      ),
+    [dailyQuestions]
+  );
+  const resolvedDailyMinutes = dailyTimeLimit ?? dailySuggestedMinutes;
 
   // Custom Mock state
   const availableLeaves = useMemo(() => {
@@ -102,7 +109,9 @@ function CreateMockContent() {
   const [manualSelection, setManualSelection] = useState<Set<string>>(new Set());
   const [useManualPick, setUseManualPick] = useState(false);
   const [questionCount, setQuestionCount] = useState(5);
-  const [timeLimitMinutes, setTimeLimitMinutes] = useState(35);
+  const [timeLimitOverride, setTimeLimitOverride] = useState<number | null>(
+    null
+  );
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +158,27 @@ function CreateMockContent() {
   const effectiveCount = useManualPick
     ? manualSelection.size
     : Math.min(questionCount, Math.max(0, matchingPool.length));
+
+  const activeCustomSubset = useMemo(() => {
+    if (useManualPick) {
+      return matchingPool.filter((q) => manualSelection.has(q.id));
+    }
+    return matchingPool.slice(0, effectiveCount);
+  }, [useManualPick, matchingPool, manualSelection, effectiveCount]);
+
+  const suggestedCustomMinutes = useMemo(
+    () =>
+      Math.max(
+        5,
+        activeCustomSubset.reduce(
+          (sum, q) => sum + (q.solveTimeMinutes || 10),
+          0
+        )
+      ),
+    [activeCustomSubset]
+  );
+
+  const timeLimitMinutes = timeLimitOverride ?? suggestedCustomMinutes;
 
   const targetMinutesPerQ = (
     timeLimitMinutes / Math.max(1, effectiveCount)
@@ -373,6 +403,9 @@ function CreateMockContent() {
                       <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500">
                         <span>{q.topic}</span>
                         <span>• {q.difficulty}</span>
+                        <span className="font-mono font-semibold text-[#1557C0] dark:text-sky-300">
+                          • ~{q.solveTimeMinutes}m
+                        </span>
                         {q.forSwe && q.forQuant && (
                           <span className="rounded bg-[#ECFDF3] px-1.5 py-0.5 text-[11px] font-semibold text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300">
                             SWE + Quant
@@ -542,7 +575,7 @@ function CreateMockContent() {
                     onChange={(e) => {
                       const count = Number(e.target.value);
                       setQuestionCount(count);
-                      setTimeLimitMinutes(count * 7);
+                      setTimeLimitOverride(null);
                     }}
                     className="w-full disabled:opacity-40"
                   />
@@ -556,6 +589,15 @@ function CreateMockContent() {
                     </span>
                     <span className="font-mono text-[#1557C0] dark:text-sky-300">
                       {timeLimitMinutes} min ({targetMinutesPerQ}m/Q)
+                      {timeLimitOverride !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setTimeLimitOverride(null)}
+                          className="ml-2 underline"
+                        >
+                          Reset
+                        </button>
+                      )}
                     </span>
                   </label>
                   <input
@@ -565,7 +607,7 @@ function CreateMockContent() {
                     step={5}
                     value={timeLimitMinutes}
                     onChange={(e) =>
-                      setTimeLimitMinutes(Number(e.target.value))
+                      setTimeLimitOverride(Number(e.target.value))
                     }
                     className="w-full"
                   />
@@ -626,6 +668,9 @@ function CreateMockContent() {
                           <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
                             <span>{q.topic}</span>
                             <span>• {q.difficulty}</span>
+                            <span className="font-mono font-semibold text-[#1557C0] dark:text-sky-300">
+                              • ~{q.solveTimeMinutes}m
+                            </span>
                           </div>
                         </div>
                       </div>

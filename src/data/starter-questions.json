@@ -5,6 +5,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -25,6 +26,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 15,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -45,6 +47,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Medium",
+    "solveTimeMinutes": 12,
     "roles": [
       "QuantDeveloper"
     ],
@@ -64,6 +67,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -84,6 +88,7 @@
     "topic": "Streaming Windows, Heaps & Tries",
     "subtopic": "Algorithms & Data Structures",
     "difficulty": "Medium",
+    "solveTimeMinutes": 12,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -104,6 +109,7 @@
     "topic": "Scalable System Design & Caching",
     "subtopic": "System Design & Architecture",
     "difficulty": "Hard",
+    "solveTimeMinutes": 15,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -124,6 +130,7 @@
     "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
     "subtopic": "High Performance Computing",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -143,6 +150,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "QuantDeveloper"
     ],
@@ -162,6 +170,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "QuantDeveloper"
     ],
@@ -180,6 +189,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -199,6 +209,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -219,6 +230,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -238,6 +250,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -258,6 +271,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Hard",
+    "solveTimeMinutes": 18,
     "roles": [
       "QuantDeveloper"
     ],
@@ -278,6 +292,7 @@
     "topic": "TCP/IP, Epoll & Low-Latency Networking",
     "subtopic": "Computer Networks",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -298,6 +313,7 @@
     "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
     "subtopic": "High Performance Computing",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -316,6 +332,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "QuantDeveloper"
     ],
@@ -334,6 +351,7 @@
     "topic": "Probability Theory & Markov Chains",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "QuantDeveloper"
     ],
@@ -352,6 +370,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -371,6 +390,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -391,6 +411,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -410,6 +431,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 16,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -431,6 +453,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "QuantDeveloper"
     ],
@@ -450,6 +473,7 @@
     "topic": "TCP/IP, Epoll & Low-Latency Networking",
     "subtopic": "Computer Networks",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -469,6 +493,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -487,6 +512,7 @@
     "topic": "Probability Theory & Markov Chains",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -505,6 +531,7 @@
     "topic": "C++ Core, Const & Move Semantics",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -524,6 +551,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -543,6 +571,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -562,6 +591,7 @@
     "topic": "Streaming Windows, Heaps & Tries",
     "subtopic": "Algorithms & Data Structures",
     "difficulty": "Hard",
+    "solveTimeMinutes": 16,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -582,6 +612,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "QuantDeveloper"
     ],
@@ -601,6 +632,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -621,6 +653,7 @@
     "topic": "Applied Statistics & Hypothesis Testing",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -639,6 +672,7 @@
     "topic": "Probability Theory & Markov Chains",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Hard",
+    "solveTimeMinutes": 15,
     "roles": [
       "QuantDeveloper"
     ],
@@ -657,6 +691,7 @@
     "topic": "C++ Core, Const & Move Semantics",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -676,6 +711,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -696,6 +732,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -715,6 +752,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Hard",
+    "solveTimeMinutes": 15,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -735,6 +773,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -753,6 +792,7 @@
     "topic": "TCP/IP, Epoll & Low-Latency Networking",
     "subtopic": "Computer Networks",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -772,6 +812,7 @@
     "topic": "Probability Theory & Markov Chains",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "QuantDeveloper"
     ],
@@ -790,6 +831,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "QuantDeveloper"
     ],
@@ -808,6 +850,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -827,6 +870,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -846,6 +890,7 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -865,6 +910,7 @@
     "topic": "Streaming Windows, Heaps & Tries",
     "subtopic": "Algorithms & Data Structures",
     "difficulty": "Medium",
+    "solveTimeMinutes": 12,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -884,6 +930,7 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "QuantDeveloper"
     ],
@@ -903,6 +950,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -923,6 +971,7 @@
     "topic": "Probability Theory & Markov Chains",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "QuantDeveloper"
     ],
@@ -941,6 +990,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "QuantDeveloper"
     ],
@@ -959,6 +1009,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -978,6 +1029,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -997,6 +1049,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1016,6 +1069,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Medium",
+    "solveTimeMinutes": 12,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1035,6 +1089,7 @@
     "topic": "RL, Optimal Execution & Market Making",
     "subtopic": "Algorithmic Trading & RL",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "QuantDeveloper"
     ],
@@ -1053,6 +1108,7 @@
     "topic": "TCP/IP, Epoll & Low-Latency Networking",
     "subtopic": "Computer Networks",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1072,6 +1128,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -1090,6 +1147,7 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -1108,6 +1166,7 @@
     "topic": "C++ Core, Const & Move Semantics",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Medium",
+    "solveTimeMinutes": 9,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1127,6 +1186,7 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Easy",
+    "solveTimeMinutes": 7,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1146,6 +1206,7 @@
     "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
     "subtopic": "High Performance Computing",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "QuantDeveloper"
     ],
@@ -1164,6 +1225,7 @@
     "topic": "Streaming Windows, Heaps & Tries",
     "subtopic": "Algorithms & Data Structures",
     "difficulty": "Medium",
+    "solveTimeMinutes": 12,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1183,6 +1245,7 @@
     "topic": "Derivatives, Options Pricing & Greeks",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Easy",
+    "solveTimeMinutes": 6,
     "roles": [
       "QuantDeveloper"
     ],
@@ -1201,6 +1264,7 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
@@ -1220,9 +1284,11 @@
     "topic": "Stochastic Calculus, Brownian Motion & Ito",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Hard",
+    "solveTimeMinutes": 14,
     "roles": [
       "QuantDeveloper"
     ],
+    "initialDaily": false,
     "question": "Using Ito's Lemma, derive the SDE for $Y_t = \\ln(S_t)$ when $S_t$ follows Geometric Brownian Motion $dS_t = \\mu S_t dt + \\sigma S_t dW_t$. Why does the $-\\frac{1}{2}\\sigma^2$ term appear?",
     "idealAnswer": "Apply Ito's Lemma to $f(S_t) = \\ln(S_t)$, where $f'(S) = 1/S$ and $f''(S) = -1/S^2$.\n$$d(\\ln S_t) = \\frac{1}{S_t} dS_t + \\frac{1}{2} \\left(-\\frac{1}{S_t^2}\\right) (dS_t)^2$$\nUsing $(dt)^2 = 0$, $dt \\cdot dW_t = 0$, and $(dW_t)^2 = dt$, we have $(dS_t)^2 = \\sigma^2 S_t^2 dt$. Substituting gives:\n$$d(\\ln S_t) = \\left(\\mu - \\frac{1}{2}\\sigma^2\\right) dt + \\sigma dW_t$$\nThe $-\\frac{1}{2}\\sigma^2$ convexity correction (Jensen's inequality drift drag) arises because Brownian motion has non-zero quadratic variation $(dW_t)^2 = dt$ and $\\ln(\\cdot)$ is strictly concave.",
     "keyPoints": [
@@ -1230,8 +1296,7 @@
       "Quadratic variation rule (dW_t)^2 = dt in second-order Taylor term",
       "Resulting SDE: (mu - 0.5 * sigma^2) dt + sigma dW_t",
       "Intuition: concavity of ln(S) + Jensen's inequality volatility drag"
-    ],
-    "initialDaily": false
+    ]
   },
   {
     "id": "q66",
@@ -1239,10 +1304,12 @@
     "topic": "Distributed Systems, CAP & Consensus",
     "subtopic": "Distributed Systems",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "roles": [
       "SDE/SWE",
       "QuantDeveloper"
     ],
+    "initialDaily": false,
     "question": "Explain how fencing tokens prevent split-brain writes in a distributed lock service (like etcd or ZooKeeper) when a lock holder experiences a long GC pause.",
     "idealAnswer": "Distributed leases rely on TTLs. If Client A acquires a lock with TTL 10s, experiences a 15s GC pause, and then resumes writing to storage, its lease has already expired and Client B may now hold the lock—causing silent data corruption.\n\nA **fencing token** is a strictly monotonically increasing number issued by the consensus service every time a lock is granted (e.g., token `33` to Client A, token `34` to Client B). Every write request carries the client's token, and the **storage server** persists the highest token seen so far and rejects any request with `token < maxSeenToken`. Even if Client A wakes up late, the storage server rejects token `33` once token `34` has been accepted.",
     "keyPoints": [
@@ -1250,7 +1317,6 @@
       "Monotonically increasing fencing token issued by the lock coordinator",
       "Storage server validates and rejects stale tokens (token < maxSeenToken)",
       "Correctness depends on storage-layer enforcement, not just client checks"
-    ],
-    "initialDaily": false
+    ]
   }
 ]

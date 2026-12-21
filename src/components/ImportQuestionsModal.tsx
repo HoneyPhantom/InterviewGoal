@@ -21,6 +21,7 @@ const SAMPLE_JSON = `[
     "topicId": "os-concurrency-atomics",
     "topic": "OS Internals, Lock-Free & Atomics",
     "difficulty": "Medium",
+    "solveTimeMinutes": 10,
     "question": "Explain the ABA problem in lock-free CAS loops and how tagged pointers or epoch-based reclamation solve it.",
     "idealAnswer": "The ABA problem happens when Thread 1 reads value A, gets preempted while Thread 2 changes A -> B -> A, and Thread 1's CAS(&ptr, A, C) wrongly succeeds even though underlying state changed. Fix using double-width CAS with a monotonic version counter (tagged pointer) or safe memory reclamation (Hazard Pointers / Epoch-Based Reclamation) so freed node addresses cannot be reused while readers hold references.",
     "keyPoints": [
@@ -61,6 +62,18 @@ function validateQuestionsJson(rawJson: string): {
           valid: false,
           count: parsed.length,
           error: `Item #${i + 1} is missing required fields (id, topic, difficulty: Easy|Medium|Hard, question, idealAnswer, keyPoints[])`,
+        };
+      }
+      if (
+        item.solveTimeMinutes !== undefined &&
+        (typeof item.solveTimeMinutes !== "number" ||
+          item.solveTimeMinutes < 1 ||
+          item.solveTimeMinutes > 120)
+      ) {
+        return {
+          valid: false,
+          count: parsed.length,
+          error: `Item #${i + 1} solveTimeMinutes must be a number between 1 and 120`,
         };
       }
     }
@@ -164,7 +177,7 @@ export function ImportQuestionsModal({
                 Admin: Add Questions
               </h3>
               <p className="text-xs text-slate-500">
-                Shared topics sync to both SDE/SWE and QuantDeveloper.
+                Include beginner solveTimeMinutes (e.g. 7 Easy, 10 Medium, 15 Hard).
               </p>
             </div>
           </div>
@@ -211,6 +224,7 @@ export function ImportQuestionsModal({
                       topicId: helperLeaf.id,
                       topic: helperLeaf.label,
                       difficulty: "Medium",
+                      solveTimeMinutes: 10,
                       question: "Write your question prompt here...",
                       idealAnswer: "Write your ideal reference answer here...",
                       keyPoints: ["Key point 1", "Key point 2"],

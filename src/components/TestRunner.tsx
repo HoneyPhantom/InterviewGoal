@@ -655,7 +655,9 @@ export function TestRunner({ mockId }: { mockId: string }) {
                 <span
                   className={
                     currentState.timeSpentSeconds >
-                    mock.targetTimePerQuestionSeconds
+                    (currentState.targetTimeSeconds ??
+                      currentQuestion.solveTimeSeconds ??
+                      mock.targetTimePerQuestionSeconds)
                       ? "font-bold text-[#F2541B]"
                       : "font-semibold"
                   }
@@ -663,7 +665,12 @@ export function TestRunner({ mockId }: { mockId: string }) {
                   {formatDuration(currentState.timeSpentSeconds)}
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  / {formatDuration(mock.targetTimePerQuestionSeconds)}
+                  /{" "}
+                  {formatDuration(
+                    currentState.targetTimeSeconds ??
+                      currentQuestion.solveTimeSeconds ??
+                      mock.targetTimePerQuestionSeconds
+                  )}
                 </span>
               </div>
 

@@ -30,9 +30,13 @@ function isRetryableToFallback(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   if (isRateLimitError(err)) return true;
   const e = err as { status?: number; message?: string };
-  if (e.status === 503 || e.status === 504 || e.status === 500) return true;
+  if (e.status === 404 || e.status === 503 || e.status === 504 || e.status === 500) {
+    return true;
+  }
   const msg = (e.message || "").toLowerCase();
   return (
+    msg.includes("not found") ||
+    msg.includes("unsupported") ||
     msg.includes("503") ||
     msg.includes("high demand") ||
     msg.includes("service_unavailable") ||

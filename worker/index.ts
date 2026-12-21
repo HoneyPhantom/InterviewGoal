@@ -30,6 +30,8 @@ import {
   mapAnalysisRow,
   mapMockRow,
   mapUserRow,
+  resolveEffectiveGeminiKey,
+  saveSystemGeminiKey,
 } from "./db";
 import {
   checkGeminiHealthEdge,
@@ -46,6 +48,7 @@ const ImportQuestionSchema = z.object({
   topic: z.string().min(1, "Topic is required"),
   subtopic: z.string().optional(),
   difficulty: z.enum(["Easy", "Medium", "Hard"]),
+  solveTimeMinutes: z.number().min(1).max(120).optional(),
   question: z.string().min(1, "Question text is required"),
   idealAnswer: z.string().min(1, "idealAnswer is required"),
   keyPoints: z.array(z.string().min(1)).min(1, "At least 1 keyPoint is required"),
@@ -282,20 +285,22 @@ app.use("/api/*", async (c, next) => {
 // Single-call bootstrap for minimum Worker invocations
 app.get("/api/bootstrap", async (c) => {
   const user = c.get("user")!;
-  const [settings, questions, mocksRes, analysesRes] = await Promise.all([
-    getUserSettings(c.env.DB, user.id, user.defaultRole),
-    getQuestionsForUser(c.env.DB, user.id),
-    c.env.DB.prepare(
-      "SELECT * FROM mocks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
-    )
-      .bind(user.id)
-      .all<Record<string, unknown>>(),
-    c.env.DB.prepare(
-      "SELECT * FROM analyses WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
-    )
-      .bind(user.id)
-      .all<Record<string, unknown>>(),
-  ]);
+  const [settings, questions, mocksRes, analysesRes, effectiveKey] =
+    await Promise.all([
+      getUserSettings(c.env.DB, user.id, user.defaultRole),
+      getQuestionsForUser(c.env.DB, user.id),
+      c.env.DB.prepare(
+        "SELECT * FROM mocks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+      )
+        .bind(user.id)
+        .all<Record<string, unknown>>(),
+      c.env.DB.prepare(
+        "SELECT * FROM analyses WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+      )
+        .bind(user.id)
+        .all<Record<string, unknown>>(),
+      resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
+    ]);
 
   const mocks = (mocksRes.results || []).map(mapMockRow);
   const analyses = (analysesRes.results || []).map(mapAnalysisRow);
@@ -328,10 +333,7 @@ app.get("/api/bootstrap", async (c) => {
       "SDE/SWE": findLatestDaily("SDE/SWE"),
       QuantDeveloper: findLatestDaily("QuantDeveloper"),
     },
-    geminiConfigured: Boolean(
-      c.env.GEMINI_API_KEY &&
-        c.env.GEMINI_API_KEY !== "your_gemini_api_key_here"
-    ),
+    geminiConfigured: Boolean(effectiveKey),
   });
 });
 
@@ -385,16 +387,22 @@ app.post("/api/questions/import", async (c) => {
       const itemDailyDate =
         item.dailyDate !== undefined ? item.dailyDate : defaultDailyDate;
 
+      const defaultMinutes =
+        item.difficulty === "Easy" ? 7 : item.difficulty === "Hard" ? 15 : 10;
+      const solveSeconds =
+        Math.max(1, Math.round(item.solveTimeMinutes ?? defaultMinutes)) * 60;
+
       return c.env.DB.prepare(
         `INSERT INTO questions (
-          id, topic_id, topic, subtopic, difficulty, for_swe, for_quant,
+          id, topic_id, topic, subtopic, difficulty, solve_time_seconds, for_swe, for_quant,
           question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           topic_id = excluded.topic_id,
           topic = excluded.topic,
           subtopic = excluded.subtopic,
           difficulty = excluded.difficulty,
+          solve_time_seconds = excluded.solve_time_seconds,
           for_swe = excluded.for_swe,
           for_quant = excluded.for_quant,
           question = excluded.question,
@@ -408,6 +416,7 @@ app.post("/api/questions/import", async (c) => {
         meta.topic,
         item.subtopic || meta.subtopic,
         item.difficulty,
+        solveSeconds,
         forSwe,
         forQuant,
         item.question.trim(),
@@ -616,14 +625,21 @@ app.post("/api/mocks", async (c) => {
     }
 
     const actualCount = selected.length;
+    const totalSolveSeconds = selected.reduce(
+      (s, q) => s + (q.solveTimeSeconds || 600),
+      0
+    );
+    const defaultTotalMinutes = Math.max(5, Math.round(totalSolveSeconds / 60));
     const timeLimitMinutes = Math.max(
       5,
-      Math.min(240, Number(body.timeLimitMinutes) || actualCount * 7)
+      Math.min(300, Number(body.timeLimitMinutes) || defaultTotalMinutes)
     );
     const timeLimitSeconds = timeLimitMinutes * 60;
     const targetTimePerQuestionSeconds = Math.round(
       timeLimitSeconds / actualCount
     );
+    const timeScale =
+      totalSolveSeconds > 0 ? timeLimitSeconds / totalSolveSeconds : 1;
 
     const now = new Date().toISOString();
     const questionStates: Record<string, MockQuestionState> = {};
@@ -639,6 +655,10 @@ app.post("/api/mocks", async (c) => {
         codeLanguage: role === "QuantDeveloper" ? "cpp" : "typescript",
         scratchpad: "",
         timeSpentSeconds: 0,
+        targetTimeSeconds: Math.max(
+          60,
+          Math.round((q.solveTimeSeconds || targetTimePerQuestionSeconds) * timeScale)
+        ),
         flaggedDifficult: false,
         bookmarked: q.bookmarked,
         visited: idx === 0,
@@ -846,7 +866,10 @@ app.post("/api/mocks/:id/submit", async (c) => {
           answerCode: st.answerCode,
           codeLanguage: st.codeLanguage,
           timeSpentSeconds: st.timeSpentSeconds,
-          targetTimeSeconds: mock.targetTimePerQuestionSeconds,
+          targetTimeSeconds:
+            st.targetTimeSeconds ??
+            q.solveTimeSeconds ??
+            mock.targetTimePerQuestionSeconds,
           flaggedDifficult: st.flaggedDifficult,
           bookmarked: st.bookmarked,
         };
@@ -869,8 +892,12 @@ app.post("/api/mocks/:id/submit", async (c) => {
     >();
 
     try {
+      const effectiveKey = await resolveEffectiveGeminiKey(
+        c.env.DB,
+        c.env.GEMINI_API_KEY
+      );
       const graded = await gradeMockSubmissionEdge({
-        apiKey: c.env.GEMINI_API_KEY,
+        apiKey: effectiveKey,
         model: settings.geminiModel,
         mockTitle: mock.title,
         items: submissionItems,
@@ -1044,6 +1071,8 @@ app.post("/api/mocks/:id/submit", async (c) => {
           grading_model = excluded.grading_model,
           grading_error = excluded.grading_error,
           accuracy_percent = excluded.accuracy_percent,
+          attempted_count = excluded.attempted_count,
+          total_time_taken_seconds = excluded.total_time_taken_seconds,
           section_breakdown_json = excluded.section_breakdown_json,
           quadrant_counts_json = excluded.quadrant_counts_json,
           question_evaluations_json = excluded.question_evaluations_json`
@@ -1177,7 +1206,9 @@ app.post("/api/mocks/:id/submit", async (c) => {
 
 app.put("/api/settings", async (c) => {
   const user = c.get("user")!;
-  const body = (await c.req.json()) as Partial<AppSettings>;
+  const body = (await c.req.json()) as Partial<AppSettings> & {
+    geminiApiKey?: string;
+  };
   const current = await getUserSettings(c.env.DB, user.id, user.defaultRole);
   const next: AppSettings = {
     geminiModel: body.geminiModel || current.geminiModel,
@@ -1187,7 +1218,12 @@ app.put("/api/settings", async (c) => {
         : body.defaultRole === "QuantDeveloper"
           ? "QuantDeveloper"
           : current.defaultRole,
-    theme: body.theme === "dark" ? "dark" : body.theme === "light" ? "light" : current.theme,
+    theme:
+      body.theme === "dark"
+        ? "dark"
+        : body.theme === "light"
+          ? "light"
+          : current.theme,
   };
 
   await c.env.DB.batch([
@@ -1205,15 +1241,34 @@ app.put("/api/settings", async (c) => {
     ),
   ]);
 
-  return c.json({ settings: next });
+  if (
+    user.isAdmin &&
+    typeof body.geminiApiKey === "string" &&
+    body.geminiApiKey.trim().length > 0
+  ) {
+    await saveSystemGeminiKey(c.env.DB, body.geminiApiKey.trim());
+  }
+
+  const effectiveKey = await resolveEffectiveGeminiKey(
+    c.env.DB,
+    c.env.GEMINI_API_KEY
+  );
+
+  return c.json({
+    settings: next,
+    geminiConfigured: Boolean(effectiveKey),
+  });
 });
 
 app.get("/api/health", async (c) => {
   const user = c.get("user")!;
   const ping = c.req.query("ping") === "true";
-  const settings = await getUserSettings(c.env.DB, user.id, user.defaultRole);
+  const [settings, effectiveKey] = await Promise.all([
+    getUserSettings(c.env.DB, user.id, user.defaultRole),
+    resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
+  ]);
   const gemini = await checkGeminiHealthEdge(
-    c.env.GEMINI_API_KEY,
+    effectiveKey,
     ping,
     settings.geminiModel
   );

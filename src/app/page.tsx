@@ -25,6 +25,8 @@ import {
   Legend,
   Line,
   LineChart,
+  Pie,
+  PieChart,
   PolarAngleAxis,
   PolarGrid,
   PolarRadiusAxis,
@@ -41,7 +43,7 @@ import {
 } from "recharts";
 import { useApp } from "@/components/AppContext";
 import { ImprovementGuide } from "@/components/ImprovementGuide";
-import { MockProgressionChart } from "@/components/MockProgressionChart";
+import { PeriodProgressionChart } from "@/components/PeriodProgressionChart";
 import { computeDashboardAnalytics } from "@/lib/analytics";
 import type { MockTest } from "@/types/domain";
 
@@ -347,8 +349,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Mock-to-Mock Stats Progression & Delta */}
-      <MockProgressionChart data={analytics.mockProgression} />
+      {/* Week / Month / Year / Mock Progression & Net Deltas */}
+      <PeriodProgressionChart
+        mocks={mocks}
+        analyses={analyses}
+        role={activeRole}
+      />
 
       {/* ExamGoal Diagnostic Charts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -500,43 +506,47 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 5. Topic Mastery Bar Chart */}
+        {/* 5. All Errors Pie Chart */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
-            Topic Mastery Breakdown
-          </h3>
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+              All Errors Breakdown (Pie Chart)
+            </h3>
+            <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 font-mono text-xs font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
+              {analytics.summary.totalErrorsCount} errors
+            </span>
+          </div>
           <div className="h-64 w-full">
-            {analytics.topicMastery.length === 0 ? (
+            {analytics.errorPie.length === 0 ? (
               <div className="flex h-full items-center justify-center text-sm text-slate-400">
-                Complete a mock to see topic mastery.
+                No errors recorded yet.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.topicMastery}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis dataKey="topic" tick={{ fontSize: 9 }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                  <ReferenceLine y={60} stroke="#64748b" strokeDasharray="4 4" />
-                  <Tooltip
-                    formatter={(v: unknown) => [`${v}/100`, "Avg Score"]}
-                  />
-                  <Bar
-                    dataKey="avgScore"
-                    name="Avg Score"
-                    radius={[4, 4, 0, 0]}
+                <PieChart>
+                  <Pie
+                    data={analytics.errorPie}
+                    dataKey="count"
+                    nameKey="category"
+                    cx="50%"
+                    cy="46%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={3}
                   >
-                    {analytics.topicMastery.map((entry) => (
-                      <Cell
-                        key={entry.topicId}
-                        fill={
-                          entry.isBottom30 || entry.avgScore <= 60
-                            ? "#F2541B"
-                            : "#0CA84B"
-                        }
-                      />
+                    {analytics.errorPie.map((slice) => (
+                      <Cell key={slice.category} fill={slice.color} />
                     ))}
-                  </Bar>
-                </BarChart>
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: unknown, _name: unknown, item: unknown) => {
+                      const payload = (item as { payload?: { pct?: number } })
+                        ?.payload;
+                      return [`${value} Q(s) (${payload?.pct ?? 0}%)`, "Errors"];
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
               </ResponsiveContainer>
             )}
           </div>
@@ -590,6 +600,96 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Vertical Stacked Topic Mastery & Strength Breakdown ("down and down") */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+              Topic Strength Breakdown (All Practiced Topics)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Stacked vertically with your average score Strength (0–100) per topic
+            </p>
+          </div>
+          <span className="rounded-full bg-[#EEF4FF] px-3 py-1 font-mono text-xs font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+            {analytics.topicMastery.length} Topics
+          </span>
+        </div>
+
+        {analytics.topicMastery.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-400">
+            Complete a mock to see per-topic Strength scores.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {analytics.topicMastery.map((item, idx) => {
+              const strong = !item.isBottom30 && item.avgScore > 60;
+              return (
+                <div
+                  key={item.topicId}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="w-6 shrink-0 font-mono text-xs font-bold text-slate-400">
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate text-sm font-bold text-[#0A224E] dark:text-white">
+                        {item.topic}
+                      </span>
+                      {item.weakCount > 0 && (
+                        <span className="rounded-full bg-[#FFF3EE] px-2 py-0.5 text-[11px] font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
+                          {item.weakCount} weak
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-xs text-slate-500">
+                        {item.attempts} Q(s)
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                          strong
+                            ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                            : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
+                        }`}
+                      >
+                        Strength {item.avgScore}/100
+                      </span>
+                      <button
+                        type="button"
+                        disabled={remixingTopicId === item.topicId}
+                        onClick={async () => {
+                          setRemixingTopicId(item.topicId);
+                          await handleLaunchTopicRemix(
+                            [item.topicId],
+                            `Drill: ${item.topic}`
+                          );
+                          setRemixingTopicId(null);
+                        }}
+                        className="rounded-lg bg-[#1557C0] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#10469E] disabled:opacity-50"
+                      >
+                        {remixingTopicId === item.topicId ? "..." : "Drill"}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        strong ? "bg-[#0CA84B]" : "bg-[#F2541B]"
+                      }`}
+                      style={{
+                        width: `${Math.max(0, Math.min(100, item.avgScore))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Time vs Score Scatter + Heatmap */}

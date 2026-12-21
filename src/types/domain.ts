@@ -56,6 +56,7 @@ export interface BaseQuestion {
   topic: string;
   subtopic?: string;
   difficulty: DifficultyLevel;
+  solveTimeMinutes?: number;
   question: string;
   idealAnswer: string;
   keyPoints: string[];
@@ -70,6 +71,8 @@ export interface QuestionRecord {
   topic: string;
   subtopic: string;
   difficulty: DifficultyLevel;
+  solveTimeMinutes: number;
+  solveTimeSeconds: number;
   forSwe: boolean;
   forQuant: boolean;
   question: string;
@@ -103,6 +106,7 @@ export interface MockQuestionState {
   codeLanguage: CodeLanguage;
   scratchpad: string;
   timeSpentSeconds: number;
+  targetTimeSeconds?: number;
   flaggedDifficult: boolean;
   bookmarked: boolean;
   visited: boolean;

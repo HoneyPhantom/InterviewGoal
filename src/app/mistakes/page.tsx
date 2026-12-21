@@ -278,7 +278,9 @@ export default function MistakeNotebookPage() {
                               {getQuestionTitle(q)}
                             </div>
                             <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                              <span>{q.difficulty}</span>
+                              <span>
+                                {q.difficulty} • ~{q.solveTimeMinutes}m
+                              </span>
                               {q.flaggedDifficult && (
                                 <span className="inline-flex items-center gap-0.5 font-semibold text-[#F2541B]">
                                   <Flag className="h-3 w-3" /> Flagged

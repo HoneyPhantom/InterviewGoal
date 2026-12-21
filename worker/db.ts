@@ -35,6 +35,7 @@ export async function ensureInitialized(
       topic TEXT NOT NULL,
       subtopic TEXT NOT NULL DEFAULT '',
       difficulty TEXT NOT NULL CHECK(difficulty IN ('Easy', 'Medium', 'Hard')),
+      solve_time_seconds INTEGER NOT NULL DEFAULT 600,
       for_swe INTEGER NOT NULL DEFAULT 0,
       for_quant INTEGER NOT NULL DEFAULT 0,
       question TEXT NOT NULL,
@@ -115,7 +116,27 @@ export async function ensureInitialized(
       default_role TEXT NOT NULL DEFAULT 'QuantDeveloper',
       theme TEXT NOT NULL DEFAULT 'light'
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS system_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
   ]);
+
+  // Idempotent column check for existing D1 databases before 0002
+  const colRes = await db
+    .prepare("PRAGMA table_info(questions)")
+    .all<{ name: string }>();
+  const hasSolveCol = (colRes.results || []).some(
+    (col) => col.name === "solve_time_seconds"
+  );
+  if (!hasSolveCol) {
+    await db
+      .prepare(
+        "ALTER TABLE questions ADD COLUMN solve_time_seconds INTEGER NOT NULL DEFAULT 600"
+      )
+      .run();
+  }
 
   // Ensure admin user exists
   const adminRow = await db
@@ -133,7 +154,7 @@ export async function ensureInitialized(
       .run();
   }
 
-  // Seed all local starter questions into D1 (backfilling any missing IDs safely)
+  // Seed all local starter questions into D1 (backfilling missing IDs safely)
   const qCount = await db
     .prepare("SELECT COUNT(*) as cnt FROM questions")
     .first<{ cnt: number }>();
@@ -182,13 +203,16 @@ export async function ensureInitialized(
       const isInitialDaily =
         hasDailyAlready === 0 &&
         Boolean((sq as { initialDaily?: boolean }).initialDaily);
+      const solveSeconds =
+        Math.max(1, Number((sq as { solveTimeMinutes?: number }).solveTimeMinutes || 10)) *
+        60;
 
       return db
         .prepare(
           `INSERT OR IGNORE INTO questions (
-            id, topic_id, topic, subtopic, difficulty, for_swe, for_quant,
+            id, topic_id, topic, subtopic, difficulty, solve_time_seconds, for_swe, for_quant,
             question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Local Question Bank', ?, 'admin', ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Local Question Bank', ?, 'admin', ?)`
         )
         .bind(
           sq.id,
@@ -196,6 +220,7 @@ export async function ensureInitialized(
           meta.topic,
           sq.subtopic || meta.subtopic,
           sq.difficulty,
+          solveSeconds,
           forSwe,
           forQuant,
           sq.question,
@@ -211,7 +236,60 @@ export async function ensureInitialized(
     }
   }
 
+  // One-time backfill of calibrated beginner solve times onto pre-existing seeded questions
+  const solveSyncFlag = await db
+    .prepare("SELECT value FROM system_config WHERE key = 'seed_solve_times_v1'")
+    .first<{ value: string }>();
+  if (!solveSyncFlag) {
+    const updates = starterQuestions.map((sq) => {
+      const solveSeconds =
+        Math.max(1, Number((sq as { solveTimeMinutes?: number }).solveTimeMinutes || 10)) *
+        60;
+      return db
+        .prepare("UPDATE questions SET solve_time_seconds = ? WHERE id = ?")
+        .bind(solveSeconds, sq.id);
+    });
+    for (let i = 0; i < updates.length; i += 25) {
+      await db.batch(updates.slice(i, i + 25));
+    }
+    await db
+      .prepare(
+        "INSERT OR REPLACE INTO system_config (key, value, updated_at) VALUES ('seed_solve_times_v1', '1', ?)"
+      )
+      .bind(now)
+      .run();
+  }
+
   isolateInitialized = true;
+}
+
+export async function resolveEffectiveGeminiKey(
+  db: D1Database,
+  envKey?: string
+): Promise<string | undefined> {
+  if (envKey && envKey !== "your_gemini_api_key_here" && envKey.trim()) {
+    return envKey.trim();
+  }
+  const row = await db
+    .prepare("SELECT value FROM system_config WHERE key = 'gemini_api_key'")
+    .first<{ value: string }>();
+  if (row?.value && row.value.trim()) {
+    return row.value.trim();
+  }
+  return undefined;
+}
+
+export async function saveSystemGeminiKey(
+  db: D1Database,
+  apiKey: string
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO system_config (key, value, updated_at) VALUES ('gemini_api_key', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+    )
+    .bind(apiKey.trim(), new Date().toISOString())
+    .run();
 }
 
 export function mapUserRow(row: {
@@ -266,7 +344,8 @@ export async function getQuestionsForUser(
   const res = await db
     .prepare(
       `SELECT
-        q.id, q.topic_id, q.topic, q.subtopic, q.difficulty, q.for_swe, q.for_quant,
+        q.id, q.topic_id, q.topic, q.subtopic, q.difficulty, q.solve_time_seconds,
+        q.for_swe, q.for_quant,
         q.question, q.ideal_answer, q.key_points_json, q.source_label, q.daily_date, q.created_by, q.created_at,
         s.attempt_count, s.avg_score, s.last_score, s.last_score_10, s.flag_count,
         s.bookmarked, s.flagged_difficult, s.last_mistake_category, s.personal_note, s.last_attempted_at
@@ -278,37 +357,47 @@ export async function getQuestionsForUser(
     .bind(userId)
     .all<Record<string, unknown>>();
 
-  return (res.results || []).map((r) => ({
-    id: String(r.id),
-    topicId: String(r.topic_id),
-    topic: String(r.topic),
-    subtopic: String(r.subtopic || ""),
-    difficulty: r.difficulty as QuestionRecord["difficulty"],
-    forSwe: Number(r.for_swe) === 1,
-    forQuant: Number(r.for_quant) === 1,
-    question: String(r.question),
-    idealAnswer: String(r.ideal_answer),
-    keyPoints: JSON.parse(String(r.key_points_json || "[]")) as string[],
-    sourceLabel: String(r.source_label || "Admin Bank"),
-    dailyDate: r.daily_date ? String(r.daily_date) : null,
-    createdBy: String(r.created_by || "admin"),
-    createdAt: String(r.created_at),
-    attemptCount: Number(r.attempt_count ?? 0),
-    avgScore: Number(r.avg_score ?? 0),
-    lastScore: r.last_score !== null && r.last_score !== undefined ? Number(r.last_score) : undefined,
-    lastScoreOutOf10:
-      r.last_score_10 !== null && r.last_score_10 !== undefined
-        ? Number(r.last_score_10)
+  return (res.results || []).map((r) => {
+    const diff = r.difficulty as QuestionRecord["difficulty"];
+    const fallbackSec = diff === "Easy" ? 420 : diff === "Hard" ? 900 : 600;
+    const solveTimeSeconds = Math.max(
+      60,
+      Number(r.solve_time_seconds ?? fallbackSec) || fallbackSec
+    );
+    return {
+      id: String(r.id),
+      topicId: String(r.topic_id),
+      topic: String(r.topic),
+      subtopic: String(r.subtopic || ""),
+      difficulty: diff,
+      solveTimeMinutes: Math.max(1, Math.round(solveTimeSeconds / 60)),
+      solveTimeSeconds,
+      forSwe: Number(r.for_swe) === 1,
+      forQuant: Number(r.for_quant) === 1,
+      question: String(r.question),
+      idealAnswer: String(r.ideal_answer),
+      keyPoints: JSON.parse(String(r.key_points_json || "[]")) as string[],
+      sourceLabel: String(r.source_label || "Admin Bank"),
+      dailyDate: r.daily_date ? String(r.daily_date) : null,
+      createdBy: String(r.created_by || "admin"),
+      createdAt: String(r.created_at),
+      attemptCount: Number(r.attempt_count ?? 0),
+      avgScore: Number(r.avg_score ?? 0),
+      lastScore: r.last_score !== null && r.last_score !== undefined ? Number(r.last_score) : undefined,
+      lastScoreOutOf10:
+        r.last_score_10 !== null && r.last_score_10 !== undefined
+          ? Number(r.last_score_10)
+          : undefined,
+      flagCount: Number(r.flag_count ?? 0),
+      bookmarked: Number(r.bookmarked ?? 0) === 1,
+      flaggedDifficult: Number(r.flagged_difficult ?? 0) === 1,
+      lastMistakeCategory: r.last_mistake_category
+        ? (String(r.last_mistake_category) as MistakeCategory)
         : undefined,
-    flagCount: Number(r.flag_count ?? 0),
-    bookmarked: Number(r.bookmarked ?? 0) === 1,
-    flaggedDifficult: Number(r.flagged_difficult ?? 0) === 1,
-    lastMistakeCategory: r.last_mistake_category
-      ? (String(r.last_mistake_category) as MistakeCategory)
-      : undefined,
-    personalNote: r.personal_note ? String(r.personal_note) : undefined,
-    lastAttemptedAt: r.last_attempted_at ? String(r.last_attempted_at) : undefined,
-  }));
+      personalNote: r.personal_note ? String(r.personal_note) : undefined,
+      lastAttemptedAt: r.last_attempted_at ? String(r.last_attempted_at) : undefined,
+    };
+  });
 }
 
 export function mapMockRow(r: Record<string, unknown>): MockTest {

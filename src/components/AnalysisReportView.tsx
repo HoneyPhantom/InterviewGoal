@@ -21,6 +21,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Cell,
+  Legend,
+  Pie,
+  PieChart,
   ReferenceLine,
   ResponsiveContainer,
   Scatter,
@@ -41,6 +44,13 @@ import type {
   QuestionRecord,
   TimeQuadrant,
 } from "@/types/domain";
+
+const ERROR_PIE_COLORS: Record<string, string> = {
+  "Conceptual Gap": "#F2541B",
+  "Missed Edge Cases": "#FB8C59",
+  "Time Pressure": "#1557C0",
+  "Unclear Structure": "#0A224E",
+};
 
 type TabKey = "overview" | "quadrant" | "review";
 type ReviewFilter = "all" | "weak" | "flagged" | "overtime" | "unattempted";
@@ -104,6 +114,7 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
     mocks: cachedMocks,
     questions: cachedQuestions,
     analyses: cachedAnalyses,
+    geminiConfigured,
     refreshBootstrap,
     patchQuestionLocal,
   } = useApp();
@@ -123,6 +134,7 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const [retryingGrade, setRetryingGrade] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [launchingRemix, setLaunchingRemix] = useState(false);
 
   const loadAll = useCallback(
@@ -222,6 +234,27 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
     });
   }, [analysis, questionMap]);
 
+  const errorPieData = useMemo(() => {
+    if (!analysis) return [];
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const ev of analysis.questionEvaluations) {
+      if (ev.mistakeCategory && ev.mistakeCategory !== "None") {
+        counts.set(ev.mistakeCategory, (counts.get(ev.mistakeCategory) ?? 0) + 1);
+        total += 1;
+      }
+    }
+    const palette = ["#F2541B", "#FB8C59", "#1557C0", "#0A224E"];
+    return Array.from(counts.entries())
+      .map(([category, count], idx) => ({
+        category,
+        count,
+        pct: total > 0 ? Math.round((count / total) * 100) : 0,
+        color: ERROR_PIE_COLORS[category] || palette[idx % palette.length],
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [analysis]);
+
   const handleSaveNote = async (questionId: string) => {
     setSavingNoteId(questionId);
     const note = notesDraft[questionId] ?? "";
@@ -247,8 +280,9 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
   const handleRetryGrading = async () => {
     if (!mock || retryingGrade) return;
     setRetryingGrade(true);
+    setRetryError(null);
     try {
-      await fetch(`/api/mocks/${encodeURIComponent(mockId)}/submit`, {
+      const res = await fetch(`/api/mocks/${encodeURIComponent(mockId)}/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -256,8 +290,27 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
           questionStates: mock.questionStates,
         }),
       });
+      const data = (await res.json().catch(() => ({}))) as {
+        mock?: MockTest;
+        analysis?: AnalysisReport;
+        error?: string;
+      };
+      if (!res.ok || !data.analysis) {
+        setRetryError(data.error || "Gemini grading request failed.");
+        return;
+      }
+      if (data.mock) setMock(data.mock);
+      setAnalysis(data.analysis);
+      if (data.analysis.gradingStatus === "graded") {
+        setActiveTab("review");
+      } else if (data.analysis.gradingError) {
+        setRetryError(data.analysis.gradingError);
+      }
       await refreshBootstrap();
-      await loadAll(true);
+    } catch (err: unknown) {
+      setRetryError(
+        err instanceof Error ? err.message : "Network error retrying grading."
+      );
     } finally {
       setRetryingGrade(false);
     }
@@ -336,23 +389,33 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                   : "AI Grading Unavailable — Local Review Mode"}
               </div>
               <p className="mt-0.5 text-slate-700 dark:text-orange-300">
-                {analysis.gradingError || analysis.summaryFeedback}
+                {retryError || analysis.gradingError || analysis.summaryFeedback}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={retryingGrade}
-            onClick={handleRetryGrading}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#F2541B] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#D94612] disabled:opacity-60"
-          >
-            {retryingGrade ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
+          <div className="flex flex-wrap items-center gap-2">
+            {!geminiConfigured && (
+              <Link
+                href="/settings"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#1557C0]/30 bg-white px-3.5 py-2 text-xs font-bold text-[#1557C0] hover:bg-[#EEF4FF] dark:bg-slate-900 dark:text-sky-300"
+              >
+                Configure API Key
+              </Link>
             )}
-            Retry AI Grading
-          </button>
+            <button
+              type="button"
+              disabled={retryingGrade}
+              onClick={handleRetryGrading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F2541B] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#D94612] disabled:opacity-60"
+            >
+              {retryingGrade ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Retry AI Grading
+            </button>
+          </div>
         </div>
       )}
 
@@ -501,53 +564,105 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-              <h2 className="text-sm font-bold text-[#0A224E] dark:text-white">
-                Topic Breakdown
-              </h2>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[#0A224E] dark:text-white">
+                  Errors Breakdown (Pie Chart)
+                </h2>
+                <span className="font-mono text-xs font-bold text-[#F2541B]">
+                  {errorPieData.reduce((s, d) => s + d.count, 0)} errors
+                </span>
+              </div>
+              <div className="h-60 w-full">
+                {errorPieData.length === 0 ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+                    <CheckCircle2 className="h-6 w-6 text-[#0CA84B]" />
+                    <span>
+                      {isGraded
+                        ? "Zero errors in this mock."
+                        : "Grade with Gemini to classify error categories."}
+                    </span>
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={errorPieData}
+                        dataKey="count"
+                        nameKey="category"
+                        cx="50%"
+                        cy="46%"
+                        innerRadius={44}
+                        outerRadius={74}
+                        paddingAngle={3}
+                      >
+                        {errorPieData.map((slice) => (
+                          <Cell key={slice.category} fill={slice.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(value: unknown, _name: unknown, item: unknown) => {
+                          const p = (item as { payload?: { pct?: number } })?.payload;
+                          return [`${value} Q(s) (${p?.pct ?? 0}%)`, "Errors"];
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
-                  <tr>
-                    <th className="px-5 py-3 font-bold">Topic</th>
-                    <th className="px-5 py-3 font-bold">Avg Score</th>
-                    <th className="px-5 py-3 font-bold">Attempted</th>
-                    <th className="px-5 py-3 font-bold">Avg Time / Q</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {analysis.sectionBreakdown.map((sec) => (
-                    <tr key={sec.section}>
-                      <td className="px-5 py-3 font-semibold text-[#0A224E] dark:text-white">
-                        {sec.section}
-                      </td>
-                      <td className="px-5 py-3 font-mono font-bold tabular-nums">
-                        {isGraded ? (
-                          <span
-                            className={
-                              sec.avgScore > 60
-                                ? "text-[#0CA84B]"
-                                : "text-[#F2541B]"
-                            }
-                          >
-                            {sec.avgScore}/100
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
+              <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+                <h2 className="text-sm font-bold text-[#0A224E] dark:text-white">
+                  Topic Strength Breakdown
+                </h2>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {analysis.sectionBreakdown.map((sec) => {
+                  const pct = isGraded
+                    ? Math.max(0, Math.min(100, Math.round(sec.avgScore)))
+                    : 0;
+                  return (
+                    <div key={sec.section} className="space-y-1.5 px-5 py-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#0A224E] dark:text-white">
+                          {sec.section}
+                        </span>
+                        <div className="flex items-center gap-3 font-mono tabular-nums">
+                          <span className="text-slate-500">
+                            {sec.attempted}/{sec.total} Qs •{" "}
+                            {formatDuration(sec.avgTimeSeconds)}/Q
                           </span>
-                        ) : (
-                          <span className="text-slate-400">Pending</span>
-                        )}
-                      </td>
-                      <td className="px-5 py-3 tabular-nums">
-                        {sec.attempted} / {sec.total}
-                      </td>
-                      <td className="px-5 py-3 font-mono tabular-nums">
-                        {formatDuration(sec.avgTimeSeconds)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          {isGraded ? (
+                            <span
+                              className={`font-extrabold ${
+                                sec.avgScore > 60
+                                  ? "text-[#0CA84B]"
+                                  : "text-[#F2541B]"
+                              }`}
+                            >
+                              {sec.avgScore}/100
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Pending</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            pct > 60 ? "bg-[#0CA84B]" : "bg-[#F2541B]"
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
