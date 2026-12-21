@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": ["@cloudflare/workers-types"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "worker/**/*.ts",
+    "src/types/**/*.ts",
+    "src/lib/roadmap.ts",
+    "src/lib/presets.ts",
+    "src/data/**/*.json"
+  ],
+  "exclude": ["node_modules", ".next", "out", ".wrangler"]
+}

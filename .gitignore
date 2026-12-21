@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+build
+.wrangler
+.env
+.env.local
+.env*.local
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+data/*.json
+!data/.gitkeep
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+migrations/.DS_Store

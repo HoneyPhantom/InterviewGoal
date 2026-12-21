@@ -1,0 +1,352 @@
+import starterQuestions from "../src/data/starter-questions.json";
+import { resolveTopicMetadata } from "../src/lib/roadmap";
+import type {
+  AnalysisReport,
+  AppSettings,
+  JobRole,
+  MistakeCategory,
+  MockTest,
+  QuestionRecord,
+  UserProfile,
+} from "../src/types/domain";
+import { hashPin } from "./auth";
+
+let isolateInitialized = false;
+
+export async function ensureInitialized(
+  db: D1Database,
+  adminPin = "6724"
+): Promise<void> {
+  if (isolateInitialized) return;
+
+  // Ensure tables exist even before manual wrangler migrations
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      pin_hash TEXT NOT NULL,
+      is_admin INTEGER NOT NULL DEFAULT 0,
+      default_role TEXT NOT NULL DEFAULT 'QuantDeveloper',
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS questions (
+      id TEXT PRIMARY KEY,
+      topic_id TEXT NOT NULL,
+      topic TEXT NOT NULL,
+      subtopic TEXT NOT NULL DEFAULT '',
+      difficulty TEXT NOT NULL CHECK(difficulty IN ('Easy', 'Medium', 'Hard')),
+      for_swe INTEGER NOT NULL DEFAULT 0,
+      for_quant INTEGER NOT NULL DEFAULT 0,
+      question TEXT NOT NULL,
+      ideal_answer TEXT NOT NULL,
+      key_points_json TEXT NOT NULL,
+      source_label TEXT NOT NULL DEFAULT 'Admin Bank',
+      daily_date TEXT,
+      created_by TEXT NOT NULL DEFAULT 'admin',
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_question_stats (
+      user_id TEXT NOT NULL,
+      question_id TEXT NOT NULL,
+      attempt_count INTEGER NOT NULL DEFAULT 0,
+      avg_score INTEGER NOT NULL DEFAULT 0,
+      last_score INTEGER,
+      last_score_10 INTEGER,
+      flag_count INTEGER NOT NULL DEFAULT 0,
+      bookmarked INTEGER NOT NULL DEFAULT 0,
+      flagged_difficult INTEGER NOT NULL DEFAULT 0,
+      last_mistake_category TEXT,
+      personal_note TEXT,
+      last_attempted_at TEXT,
+      PRIMARY KEY (user_id, question_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS mocks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      title TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      source TEXT NOT NULL,
+      mock_level TEXT NOT NULL,
+      daily_date TEXT,
+      sections_json TEXT NOT NULL,
+      topics_json TEXT NOT NULL,
+      time_limit_seconds INTEGER NOT NULL,
+      remaining_seconds INTEGER NOT NULL,
+      target_time_per_question_seconds INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      current_question_index INTEGER NOT NULL DEFAULT 0,
+      question_ids_json TEXT NOT NULL,
+      question_states_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      submitted_at TEXT,
+      overall_score INTEGER,
+      accuracy_percent INTEGER,
+      total_time_taken_seconds INTEGER,
+      analysis_id TEXT
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS analyses (
+      id TEXT PRIMARY KEY,
+      mock_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      mock_title TEXT NOT NULL,
+      mock_mode TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      overall_score INTEGER NOT NULL,
+      summary_feedback TEXT NOT NULL,
+      grading_status TEXT NOT NULL,
+      grading_model TEXT,
+      grading_error TEXT,
+      accuracy_percent INTEGER NOT NULL,
+      attempted_count INTEGER NOT NULL,
+      total_questions INTEGER NOT NULL,
+      total_time_taken_seconds INTEGER NOT NULL,
+      time_limit_seconds INTEGER NOT NULL,
+      target_time_per_question_seconds INTEGER NOT NULL,
+      section_breakdown_json TEXT NOT NULL,
+      quadrant_counts_json TEXT NOT NULL,
+      question_evaluations_json TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_settings (
+      user_id TEXT PRIMARY KEY,
+      gemini_model TEXT NOT NULL DEFAULT 'gemini-3.5-flash-lite',
+      default_role TEXT NOT NULL DEFAULT 'QuantDeveloper',
+      theme TEXT NOT NULL DEFAULT 'light'
+    )`),
+  ]);
+
+  // Ensure admin user exists
+  const adminRow = await db
+    .prepare("SELECT id FROM users WHERE username = 'admin'")
+    .first<{ id: string }>();
+
+  const now = new Date().toISOString();
+  if (!adminRow) {
+    const adminHash = await hashPin(adminPin, "admin");
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO users (id, username, pin_hash, is_admin, default_role, created_at) VALUES (?, 'admin', ?, 1, 'QuantDeveloper', ?)"
+      )
+      .bind("user_admin", adminHash, now)
+      .run();
+  }
+
+  // Seed starter questions if questions table is empty
+  const qCount = await db
+    .prepare("SELECT COUNT(*) as cnt FROM questions")
+    .first<{ cnt: number }>();
+
+  if (!qCount || qCount.cnt === 0) {
+    const todayDate = now.slice(0, 10);
+    const inserts = starterQuestions.map((sq) => {
+      const meta = resolveTopicMetadata({
+        topicId: sq.topicId,
+        topic: sq.topic,
+      });
+      const roles = Array.isArray(sq.roles) ? sq.roles : [];
+      const forSwe =
+        roles.length > 0 ? (roles.includes("SDE/SWE") ? 1 : 0) : meta.forSwe ? 1 : 0;
+      const forQuant =
+        roles.length > 0
+          ? roles.includes("QuantDeveloper")
+            ? 1
+            : 0
+          : meta.forQuant
+            ? 1
+            : 0;
+
+      return db
+        .prepare(
+          `INSERT OR IGNORE INTO questions (
+            id, topic_id, topic, subtopic, difficulty, for_swe, for_quant,
+            question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Starter Bank', ?, 'admin', ?)`
+        )
+        .bind(
+          sq.id,
+          meta.topicId,
+          meta.topic,
+          sq.subtopic || meta.subtopic,
+          sq.difficulty,
+          forSwe,
+          forQuant,
+          sq.question,
+          sq.idealAnswer,
+          JSON.stringify(sq.keyPoints),
+          todayDate,
+          now
+        );
+    });
+    if (inserts.length > 0) {
+      await db.batch(inserts);
+    }
+  }
+
+  isolateInitialized = true;
+}
+
+export function mapUserRow(row: {
+  id: string;
+  username: string;
+  is_admin: number;
+  default_role: string;
+  created_at: string;
+}): UserProfile {
+  return {
+    id: row.id,
+    username: row.username,
+    isAdmin: row.is_admin === 1,
+    defaultRole:
+      row.default_role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper",
+    createdAt: row.created_at,
+  };
+}
+
+export async function getUserSettings(
+  db: D1Database,
+  userId: string,
+  fallbackRole: JobRole
+): Promise<AppSettings> {
+  const row = await db
+    .prepare(
+      "SELECT gemini_model, default_role, theme FROM user_settings WHERE user_id = ?"
+    )
+    .bind(userId)
+    .first<{
+      gemini_model: string;
+      default_role: string;
+      theme: string;
+    }>();
+
+  return {
+    geminiModel: row?.gemini_model || "gemini-3.5-flash-lite",
+    defaultRole:
+      row?.default_role === "SDE/SWE"
+        ? "SDE/SWE"
+        : row?.default_role === "QuantDeveloper"
+          ? "QuantDeveloper"
+          : fallbackRole,
+    theme: row?.theme === "dark" ? "dark" : "light",
+  };
+}
+
+export async function getQuestionsForUser(
+  db: D1Database,
+  userId: string
+): Promise<QuestionRecord[]> {
+  const res = await db
+    .prepare(
+      `SELECT
+        q.id, q.topic_id, q.topic, q.subtopic, q.difficulty, q.for_swe, q.for_quant,
+        q.question, q.ideal_answer, q.key_points_json, q.source_label, q.daily_date, q.created_by, q.created_at,
+        s.attempt_count, s.avg_score, s.last_score, s.last_score_10, s.flag_count,
+        s.bookmarked, s.flagged_difficult, s.last_mistake_category, s.personal_note, s.last_attempted_at
+      FROM questions q
+      LEFT JOIN user_question_stats s
+        ON s.question_id = q.id AND s.user_id = ?
+      ORDER BY q.created_at DESC, q.id ASC`
+    )
+    .bind(userId)
+    .all<Record<string, unknown>>();
+
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    topicId: String(r.topic_id),
+    topic: String(r.topic),
+    subtopic: String(r.subtopic || ""),
+    difficulty: r.difficulty as QuestionRecord["difficulty"],
+    forSwe: Number(r.for_swe) === 1,
+    forQuant: Number(r.for_quant) === 1,
+    question: String(r.question),
+    idealAnswer: String(r.ideal_answer),
+    keyPoints: JSON.parse(String(r.key_points_json || "[]")) as string[],
+    sourceLabel: String(r.source_label || "Admin Bank"),
+    dailyDate: r.daily_date ? String(r.daily_date) : null,
+    createdBy: String(r.created_by || "admin"),
+    createdAt: String(r.created_at),
+    attemptCount: Number(r.attempt_count ?? 0),
+    avgScore: Number(r.avg_score ?? 0),
+    lastScore: r.last_score !== null && r.last_score !== undefined ? Number(r.last_score) : undefined,
+    lastScoreOutOf10:
+      r.last_score_10 !== null && r.last_score_10 !== undefined
+        ? Number(r.last_score_10)
+        : undefined,
+    flagCount: Number(r.flag_count ?? 0),
+    bookmarked: Number(r.bookmarked ?? 0) === 1,
+    flaggedDifficult: Number(r.flagged_difficult ?? 0) === 1,
+    lastMistakeCategory: r.last_mistake_category
+      ? (String(r.last_mistake_category) as MistakeCategory)
+      : undefined,
+    personalNote: r.personal_note ? String(r.personal_note) : undefined,
+    lastAttemptedAt: r.last_attempted_at ? String(r.last_attempted_at) : undefined,
+  }));
+}
+
+export function mapMockRow(r: Record<string, unknown>): MockTest {
+  return {
+    id: String(r.id),
+    userId: String(r.user_id),
+    role: (r.role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper") as JobRole,
+    title: String(r.title),
+    mode: r.mode as MockTest["mode"],
+    source: String(r.source),
+    mockLevel: r.mock_level as MockTest["mockLevel"],
+    dailyDate: r.daily_date ? String(r.daily_date) : null,
+    sections: JSON.parse(String(r.sections_json || "[]")),
+    topics: JSON.parse(String(r.topics_json || "[]")),
+    timeLimitSeconds: Number(r.time_limit_seconds),
+    remainingSeconds: Number(r.remaining_seconds),
+    targetTimePerQuestionSeconds: Number(r.target_time_per_question_seconds),
+    status: r.status as MockTest["status"],
+    currentQuestionIndex: Number(r.current_question_index ?? 0),
+    questionIds: JSON.parse(String(r.question_ids_json || "[]")),
+    questionStates: JSON.parse(String(r.question_states_json || "{}")),
+    createdAt: String(r.created_at),
+    startedAt: String(r.started_at),
+    submittedAt: r.submitted_at ? String(r.submitted_at) : undefined,
+    overallScore:
+      r.overall_score !== null && r.overall_score !== undefined
+        ? Number(r.overall_score)
+        : undefined,
+    accuracyPercent:
+      r.accuracy_percent !== null && r.accuracy_percent !== undefined
+        ? Number(r.accuracy_percent)
+        : undefined,
+    totalTimeTakenSeconds:
+      r.total_time_taken_seconds !== null &&
+      r.total_time_taken_seconds !== undefined
+        ? Number(r.total_time_taken_seconds)
+        : undefined,
+    analysisId: r.analysis_id ? String(r.analysis_id) : undefined,
+  };
+}
+
+export function mapAnalysisRow(r: Record<string, unknown>): AnalysisReport {
+  return {
+    id: String(r.id),
+    mockId: String(r.mock_id),
+    userId: String(r.user_id),
+    role: (r.role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper") as JobRole,
+    mockTitle: String(r.mock_title),
+    mockMode: r.mock_mode as AnalysisReport["mockMode"],
+    createdAt: String(r.created_at),
+    overallScore: Number(r.overall_score),
+    summaryFeedback: String(r.summary_feedback),
+    gradingStatus: r.grading_status as AnalysisReport["gradingStatus"],
+    gradingModel: r.grading_model ? String(r.grading_model) : undefined,
+    gradingError: r.grading_error ? String(r.grading_error) : undefined,
+    accuracyPercent: Number(r.accuracy_percent),
+    attemptedCount: Number(r.attempted_count),
+    totalQuestions: Number(r.total_questions),
+    totalTimeTakenSeconds: Number(r.total_time_taken_seconds),
+    timeLimitSeconds: Number(r.time_limit_seconds),
+    targetTimePerQuestionSeconds: Number(r.target_time_per_question_seconds),
+    sectionBreakdown: JSON.parse(String(r.section_breakdown_json || "[]")),
+    quadrantCounts: JSON.parse(String(r.quadrant_counts_json || "{}")),
+    questionEvaluations: JSON.parse(
+      String(r.question_evaluations_json || "[]")
+    ),
+  };
+}

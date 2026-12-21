@@ -1,0 +1,162 @@
+[
+  {
+    "id": "q1",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Medium",
+    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "question": "Explain false sharing in multi-threaded C++ systems. How do you detect it, and how do you eliminate it in a shared struct accessed by producer and consumer threads?",
+    "idealAnswer": "False sharing occurs when two or more threads on different CPU cores modify independent variables that reside on the same CPU cache line (typically 64 bytes on x86_64). Because cache coherency protocols (MESI/MOESI) invalidate the entire cache line on a write, cores repeatedly bounce ownership of the line across the interconnect, causing severe latency degradation.\n\nTo detect it, use hardware performance counters via `perf c2c` (Cache-to-Cache) or `perf stat -e cache-misses` looking for high HITM (Hit Modified) stalls. To eliminate it, align independent hot fields on separate cache lines using `alignas(64)` or `std::hardware_destructive_interference_size` (or explicit padding arrays) so producer-written and consumer-written indices sit on distinct 64-byte lines.",
+    "keyPoints": [
+      "Independent variables sharing the same 64-byte cache line",
+      "Cache coherency protocol (MESI) invalidations / cache-line bouncing",
+      "Detection via perf c2c or HITM hardware counters",
+      "Fix with alignas(64) or std::hardware_destructive_interference_size padding"
+    ]
+  },
+  {
+    "id": "q2",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "question": "Design a lock-free Single-Producer Single-Consumer (SPSC) bounded ring buffer in C++20. Specify the exact `std::memory_order` guarantees required for `head` and `tail` and why `memory_order_seq_cst` is unnecessary.",
+    "idealAnswer": "An SPSC ring buffer uses a fixed-size power-of-two array `buffer_[N]` with separate cache-line aligned `head_` (written by consumer, read by producer) and `tail_` (written by producer, read by consumer).\n\n- **Producer (`push`)**: loads `tail_` (`relaxed`), loads `head_` (`acquire`) to verify space `(tail + 1) & mask != head`, writes payload into `buffer_[tail]`, and stores `tail_ = nextTail` with `memory_order_release`.\n- **Consumer (`pop`)**: loads `head_` (`relaxed`), loads `tail_` (`acquire`) to verify `head != tail`, reads `buffer_[head]`, and stores `head_ = nextHead` with `memory_order_release`.\n\n`release`/`acquire` establishes a happens-before relationship ensuring the buffer slot write is visible before `tail_` advances (and slot read completes before `head_` advances). `seq_cst` adds unnecessary global memory fences (like `MFENCE` on x86 stores), hurting throughput.",
+    "keyPoints": [
+      "Cache-line alignment of head and tail indices to prevent false sharing",
+      "Producer: relaxed load of tail, acquire load of head, release store of tail",
+      "Consumer: relaxed load of head, acquire load of tail, release store of head",
+      "Why release-acquire suffices and seq_cst adds unnecessary fence overhead"
+    ]
+  },
+  {
+    "id": "q3",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Medium",
+    "roles": ["QuantDeveloper"],
+    "question": "Design the in-memory data structures for a high-throughput Limit Order Book (LOB) supporting `AddOrder`, `CancelOrder(orderId)`, and `GetBestBidAsk()` in O(1) or O(log P) time.",
+    "idealAnswer": "A classic low-latency LOB combines:\n1. **Price Levels Map**: For each side (Bid/Ask), store active `PriceLevel` objects ordered by price—using a flat sorted structure or tick-indexed array if price range is bounded for O(1) lookup, plus cached `bestBid_` and `bestAsk_` pointers.\n2. **FIFO Order Queue per Price Level**: Each `PriceLevel` maintains an intrusive doubly-linked list of `Order` nodes (`head`, `tail`, `totalVolume`) so FIFO matching and mid-queue cancellation are both **O(1)** without allocations.\n3. **Order ID Hash Table**: A flat open-addressing hash map `orderId -> Order*` (pre-allocated from a memory pool/arena) enables **O(1)** `CancelOrder` by unlinking the node directly from its parent `PriceLevel` doubly-linked list.",
+    "keyPoints": [
+      "Intrusive doubly-linked list per price level for O(1) FIFO append and cancel unlink",
+      "Hash map from orderId to Order pointer for O(1) lookup on cancel/modify",
+      "Ordered price-level index + cached best bid/ask pointers",
+      "Object pool / arena allocator to avoid heap malloc/free on the hot path"
+    ]
+  },
+  {
+    "id": "q4",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Easy",
+    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "question": "Why are `std::unordered_map` and virtual functions often avoided on the ultra-low-latency hot path? What alternatives are preferred?",
+    "idealAnswer": "`std::unordered_map` uses node-based chaining, which triggers per-insert heap allocations (`new`/`delete`) and pointer chasing across non-contiguous memory, causing L1/L2 cache misses. Virtual functions prevent compiler inlining, add an indirect vtable pointer dereference (branch target prediction pressure), and inhibit devirtualization.\n\nPreferred alternatives:\n- Replace `std::unordered_map` with open-addressing flat hash maps (e.g., `absl::flat_hash_map`, Robin Hood hashing, or fixed-capacity pre-allocated arrays).\n- Replace runtime polymorphism with static polymorphism via templates, CRTP, `std::variant` + `std::visit`, or C++20 concepts.",
+    "keyPoints": [
+      "std::unordered_map causes node heap allocations and pointer-chasing cache misses",
+      "Virtual dispatch inhibits inlining and incurs indirect branch/vtable lookup cost",
+      "Open-addressing flat hash tables or pre-allocated arrays for cache locality",
+      "Templates, CRTP, or std::variant for zero-overhead static dispatch"
+    ]
+  },
+  {
+    "id": "q5",
+    "topicId": "dsa-rolling-streaming",
+    "topic": "Streaming Windows, Heaps & Tries",
+    "subtopic": "Algorithms & Data Structures",
+    "difficulty": "Medium",
+    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "question": "You receive a continuous stream of `(timestamp, price)` events and need to query the rolling maximum vs rolling median over the last `W` seconds. Compare data structures and time complexities for both.",
+    "idealAnswer": "- **Rolling Maximum over window `W`**: Use a **monotonic decreasing deque** storing `(timestamp, price)`. Evict expired front elements (`now - front.ts > W`), pop smaller elements from the back before pushing, and read the front in **O(1) amortized** time per tick.\n- **Rolling Median over window `W`**: A monotonic deque cannot track medians. Instead, maintain **two balanced multisets / heaps** (`maxHeap` for lower half, `minHeap` for upper half) with lazy deletion (hash map of expired counts) or an order-statistic tree, giving **O(log K)** per update/eviction and **O(1)** median lookup.",
+    "keyPoints": [
+      "Monotonic deque achieves O(1) amortized rolling max with timestamp expiry",
+      "Two-heap (lower max-heap, upper min-heap) with lazy deletion for rolling median",
+      "Rebalancing invariant: size difference <= 1",
+      "O(log K) per tick for median vs O(1) amortized for max"
+    ]
+  },
+  {
+    "id": "q6",
+    "topicId": "swe-system-design",
+    "topic": "Scalable System Design & Caching",
+    "subtopic": "System Design & Architecture",
+    "difficulty": "Hard",
+    "roles": ["SDE/SWE"],
+    "question": "Design a distributed rate limiter protecting an API gateway at 500k req/sec across multiple PoPs. Address consistency vs latency trade-offs and hot-key mitigation.",
+    "idealAnswer": "At 500k req/sec, synchronous cross-region consensus on every request is prohibitive. Use a two-tier architecture:\n1. **Local In-Memory Token Bucket / Sliding Window** at each gateway node for sub-millisecond enforcement.\n2. **Asynchronous Redis Cluster Sync** using atomic Lua scripts batched every 50–100ms (or quota leasing where each PoP leases quota chunks from Redis).\n\nTrade-offs: Batching/quota-leasing trades strict global exactness (allowing a small bounded burst overshoot during window boundaries) for <1ms p99 latency and resilience if Redis temporarily degrades (fail-open vs fail-closed policy per endpoint). Mitigate hot keys by sharding counters across `N` buckets or maintaining local coalescing buffers.",
+    "keyPoints": [
+      "Local in-memory token bucket + async batched/leased sync with Redis",
+      "Atomic Redis Lua script to prevent read-modify-write races",
+      "Latency vs strict global accuracy trade-off (bounded overshoot)",
+      "Degradation strategy (fail-open vs fail-closed) and hot-key sharding"
+    ]
+  },
+  {
+    "id": "q7",
+    "topicId": "hpc-kernel-bypass",
+    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
+    "subtopic": "High Performance Computing",
+    "difficulty": "Medium",
+    "roles": ["QuantDeveloper"],
+    "question": "Explain how kernel bypass (e.g., DPDK or Solarflare OpenOnload/ef_vi) reduces tick-to-trade network latency compared to standard POSIX sockets (`epoll`).",
+    "idealAnswer": "Standard POSIX sockets traverse the Linux kernel network stack: NIC DMA -> interrupt (IRQ) -> softirq (`NET_RX`) -> sk_buff allocation -> TCP/UDP stack -> context switch into userspace via `epoll_wait`/`recv`.\n\nKernel bypass maps the NIC's RX/TX ring buffers directly into userspace virtual memory (`mmap`). A dedicated pinned thread busy-polls the NIC ring in userspace, eliminating system calls, context switches, hardware interrupts, and `sk_buff` copies—cutting network stack latency from ~10–30 microseconds down to ~1–2 microseconds (or sub-microsecond with `ef_vi`), at the cost of 100% CPU core utilization.",
+    "keyPoints": [
+      "Standard kernel path overhead: syscalls, context switches, IRQs, sk_buff copies",
+      "Userspace mapping of NIC RX/TX descriptor rings",
+      "Busy-polling on isolated/pinned CPU cores (eliminates wake-up jitter)",
+      "Trade-off: 100% core burn and custom protocol handling vs microsecond jitter reduction"
+    ]
+  },
+  {
+    "id": "q8",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Easy",
+    "roles": ["QuantDeveloper"],
+    "question": "You flip a fair coin repeatedly until you see the pattern `HT` (Heads followed immediately by Tails) vs `HH` (Heads followed immediately by Heads). Which pattern has a shorter expected waiting time, and what are the exact expectations?",
+    "idealAnswer": "Let $E[HT]$ and $E[HH]$ be the expected tosses.\n- **For `HT`**: Wait for the first `H` (expected 2 tosses). Once you have `H`, wait for `T` (expected 2 more tosses; every `H` keeps you in the `H` state without losing progress). Thus $E[HT] = 2 + 2 = 4$.\n- **For `HH`**: Wait for the first `H` (2 tosses). From state `H`, with probability $1/2$ you get `H` (1 toss, done), and with probability $1/2$ you get `T` (1 toss, reset all the way to start). So $E_{from H} = 1 + 0.5(0) + 0.5(E[HH])$, and $E[HH] = 2 + E_{from H}$. Solving $E[HH] = 2 + 1 + 0.5 E[HH]$ gives $0.5 E[HH] = 3 \\implies E[HH] = 6$.\n\n`HT` is faster (**4 tosses vs 6 tosses**) because a failure after `H` in `HT` leaves you with `H` (still 1 away), whereas a failure after `H` in `HH` resets you completely.",
+    "keyPoints": [
+      "Markov chain / state transition equations for HT and HH",
+      "E[HT] = 4 tosses (self-loop on H preserves partial progress)",
+      "E[HH] = 6 tosses (T resets completely to the initial state)",
+      "Intuition explaining why HT is strictly faster than HH"
+    ]
+  },
+  {
+    "id": "q9",
+    "topicId": "math-stochastic-ito",
+    "topic": "Stochastic Calculus, Brownian Motion & Ito",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Hard",
+    "roles": ["QuantDeveloper"],
+    "question": "Using Ito's Lemma, derive the SDE for $Y_t = \\ln(S_t)$ when $S_t$ follows Geometric Brownian Motion $dS_t = \\mu S_t dt + \\sigma S_t dW_t$. Why does the $-\\frac{1}{2}\\sigma^2$ term appear?",
+    "idealAnswer": "Apply Ito's Lemma to $f(S_t) = \\ln(S_t)$, where $f'(S) = 1/S$ and $f''(S) = -1/S^2$.\n$$d(\\ln S_t) = \\frac{1}{S_t} dS_t + \\frac{1}{2} \\left(-\\frac{1}{S_t^2}\\right) (dS_t)^2$$\nUsing $(dt)^2 = 0$, $dt \\cdot dW_t = 0$, and $(dW_t)^2 = dt$, we have $(dS_t)^2 = \\sigma^2 S_t^2 dt$. Substituting gives:\n$$d(\\ln S_t) = \\left(\\mu - \\frac{1}{2}\\sigma^2\\right) dt + \\sigma dW_t$$\nThe $-\\frac{1}{2}\\sigma^2$ convexity correction (Jensen's inequality drift drag) arises because Brownian motion has non-zero quadratic variation $(dW_t)^2 = dt$ and $\\ln(\\cdot)$ is strictly concave.",
+    "keyPoints": [
+      "First and second derivatives of f(S) = ln(S)",
+      "Quadratic variation rule (dW_t)^2 = dt in second-order Taylor term",
+      "Resulting SDE: (mu - 0.5 * sigma^2) dt + sigma dW_t",
+      "Intuition: concavity of ln(S) + Jensen's inequality volatility drag"
+    ]
+  },
+  {
+    "id": "q10",
+    "topicId": "dist-consensus-cap",
+    "topic": "Distributed Systems, CAP & Consensus",
+    "subtopic": "Distributed Systems",
+    "difficulty": "Medium",
+    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "question": "Explain how fencing tokens prevent split-brain writes in a distributed lock service (like etcd or ZooKeeper) when a lock holder experiences a long GC pause.",
+    "idealAnswer": "Distributed leases rely on TTLs. If Client A acquires a lock with TTL 10s, experiences a 15s GC pause, and then resumes writing to storage, its lease has already expired and Client B may now hold the lock—causing silent data corruption.\n\nA **fencing token** is a strictly monotonically increasing number issued by the consensus service every time a lock is granted (e.g., token `33` to Client A, token `34` to Client B). Every write request carries the client's token, and the **storage server** persists the highest token seen so far and rejects any request with `token < maxSeenToken`. Even if Client A wakes up late, the storage server rejects token `33` once token `34` has been accepted.",
+    "keyPoints": [
+      "Why TTL leases alone fail under GC pauses or clock skew",
+      "Monotonically increasing fencing token issued by the lock coordinator",
+      "Storage server validates and rejects stale tokens (token < maxSeenToken)",
+      "Correctness depends on storage-layer enforcement, not just client checks"
+    ]
+  }
+]

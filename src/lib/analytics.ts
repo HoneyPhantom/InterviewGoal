@@ -1,0 +1,579 @@
+import { computeTimeQuadrant, getQuestionTitle } from "@/lib/presets";
+import { getRoadmapForRole } from "@/lib/roadmap";
+import type {
+  AnalysisReport,
+  DifficultyLevel,
+  JobRole,
+  MistakeCategory,
+  MockTest,
+  QuestionRecord,
+} from "@/types/domain";
+
+export interface MockProgressionPoint {
+  index: number;
+  mockId: string;
+  label: string;
+  fullTitle: string;
+  date: string;
+  mode: string;
+  overallScore: number;
+  accuracyPercent: number;
+  scoreDelta: number;
+  accuracyDelta: number;
+  avgTimePerQuestionSec: number;
+  attemptedCount: number;
+  totalQuestions: number;
+}
+
+export interface BranchRadarPoint {
+  branch: string;
+  avgScore: number;
+  attempts: number;
+  fullMark: 100;
+}
+
+export interface DifficultyStatPoint {
+  difficulty: DifficultyLevel;
+  avgScore: number;
+  passRate: number;
+  attempts: number;
+}
+
+export interface MistakeTrendPoint {
+  label: string;
+  "Missed Edge Cases": number;
+  "Conceptual Gap": number;
+  "Time Pressure": number;
+  "Unclear Structure": number;
+  "Suboptimal Complexity": number;
+  "Weak Trade-offs": number;
+}
+
+export interface DashboardAnalytics {
+  summary: {
+    totalMocks: number;
+    evaluatedMocks: number;
+    totalQuestionsBank: number;
+    totalAttempts: number;
+    avgScore: number;
+    avgAccuracy: number;
+    latestScoreDelta: number | null;
+    weakQuestionsCount: number;
+    currentStreakDays: number;
+  };
+  mockProgression: MockProgressionPoint[];
+  branchRadar: BranchRadarPoint[];
+  difficultyBreakdown: DifficultyStatPoint[];
+  strongestTopics: Array<{
+    topicId: string;
+    topic: string;
+    avgScore: number;
+    attempts: number;
+  }>;
+  improvementAreas: Array<{
+    topicId: string;
+    topic: string;
+    avgScore: number;
+    attempts: number;
+    topMistake: string;
+  }>;
+  mistakePareto: Array<{
+    category: string;
+    count: number;
+    cumulativePct: number;
+  }>;
+  mistakeTrend: MistakeTrendPoint[];
+  topicMastery: Array<{
+    topicId: string;
+    topic: string;
+    avgScore: number;
+    attempts: number;
+    weakCount: number;
+    isBottom30: boolean;
+  }>;
+  weakestTopics: string[];
+  performanceTrend: Array<{
+    index: number;
+    label: string;
+    date: string;
+    createScore: number | null;
+    remixScore: number | null;
+    dailyScore: number | null;
+    accuracy: number;
+    mode: string;
+  }>;
+  timeVsScore: Array<{
+    questionTitle: string;
+    topic: string;
+    timeRatioPct: number;
+    timeSpentSeconds: number;
+    targetTimeSeconds: number;
+    score: number;
+    quadrant: string;
+  }>;
+  heatmap: Array<{
+    date: string;
+    count: number;
+    avgScore: number | null;
+  }>;
+}
+
+export function getBottom30Topics(questions: QuestionRecord[]): Set<string> {
+  const byTopic = new Map<string, { sum: number; count: number }>();
+  for (const q of questions) {
+    if (q.attemptCount <= 0) continue;
+    const entry = byTopic.get(q.topicId) ?? { sum: 0, count: 0 };
+    entry.sum += q.avgScore;
+    entry.count += 1;
+    byTopic.set(q.topicId, entry);
+  }
+  const ranked = Array.from(byTopic.entries())
+    .map(([topicId, stats]) => ({
+      topicId,
+      avg: stats.sum / stats.count,
+    }))
+    .sort((a, b) => a.avg - b.avg);
+
+  if (ranked.length === 0) return new Set();
+  const takeCount = Math.max(1, Math.ceil(ranked.length * 0.3));
+  return new Set(ranked.slice(0, takeCount).map((r) => r.topicId));
+}
+
+export function getRemixEligibleQuestions(
+  questions: QuestionRecord[],
+  analyses: AnalysisReport[],
+  role?: JobRole
+): {
+  eligible: Array<
+    QuestionRecord & {
+      reasons: string[];
+      overtimeAndWrong: boolean;
+      inBottom30Topic: boolean;
+    }
+  >;
+  bottom30Topics: string[];
+} {
+  const roleQuestions = role
+    ? questions.filter((q) => (role === "SDE/SWE" ? q.forSwe : q.forQuant))
+    : questions;
+  const roleAnalyses = role
+    ? analyses.filter((a) => a.role === role)
+    : analyses;
+
+  const bottom30Set = getBottom30Topics(roleQuestions);
+
+  const overtimeWrongIds = new Set<string>();
+  for (const report of roleAnalyses) {
+    if (report.gradingStatus !== "graded") continue;
+    for (const ev of report.questionEvaluations) {
+      const q = computeTimeQuadrant(
+        ev.timeSpentSeconds,
+        ev.targetTimeSeconds,
+        ev.scoreNormalized100
+      );
+      if (q === "overtime_and_weak") {
+        overtimeWrongIds.add(ev.questionId);
+      }
+    }
+  }
+
+  const eligible: Array<
+    QuestionRecord & {
+      reasons: string[];
+      overtimeAndWrong: boolean;
+      inBottom30Topic: boolean;
+    }
+  > = [];
+
+  for (const q of roleQuestions) {
+    const reasons: string[] = [];
+    const effectiveScore = q.lastScore ?? q.avgScore;
+    const hasAttempt = q.attemptCount > 0;
+    const lowScore = hasAttempt && effectiveScore <= 60;
+    const flagged = q.flaggedDifficult || q.flagCount > 0;
+    const inBottom30Topic = bottom30Set.has(q.topicId);
+    const overtimeAndWrong = overtimeWrongIds.has(q.id);
+
+    if (lowScore) reasons.push(`Score ${Math.round(effectiveScore)}/100 (<= 60)`);
+    if (flagged) reasons.push("Flagged Difficult");
+    if (inBottom30Topic) reasons.push("Bottom 30% Topic");
+    if (overtimeAndWrong) reasons.push("Overtime & Weak");
+
+    if (reasons.length > 0) {
+      eligible.push({
+        ...q,
+        reasons,
+        overtimeAndWrong,
+        inBottom30Topic,
+      });
+    }
+  }
+
+  eligible.sort((a, b) => {
+    const scoreA = a.lastScore ?? a.avgScore ?? 0;
+    const scoreB = b.lastScore ?? b.avgScore ?? 0;
+    return scoreA - scoreB;
+  });
+
+  const bottomLabels = Array.from(bottom30Set).map(
+    (tid) => roleQuestions.find((q) => q.topicId === tid)?.topic || tid
+  );
+
+  return {
+    eligible,
+    bottom30Topics: Array.from(new Set(bottomLabels)),
+  };
+}
+
+export function computeDashboardAnalytics(
+  mocks: MockTest[],
+  questions: QuestionRecord[],
+  analyses: AnalysisReport[],
+  role: JobRole
+): DashboardAnalytics {
+  const roleMocks = mocks.filter((m) => m.role === role);
+  const roleQuestions = questions.filter((q) =>
+    role === "SDE/SWE" ? q.forSwe : q.forQuant
+  );
+  const roleAnalyses = analyses.filter((a) => a.role === role);
+
+  const gradedAnalyses = roleAnalyses.filter(
+    (a) => a.gradingStatus === "graded"
+  );
+  const sortedAnalyses = [...gradedAnalyses].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+
+  const evaluatedMocks = sortedAnalyses.length;
+  const avgScore =
+    evaluatedMocks > 0
+      ? Math.round(
+          sortedAnalyses.reduce((s, a) => s + a.overallScore, 0) /
+            evaluatedMocks
+        )
+      : 0;
+  const avgAccuracy =
+    evaluatedMocks > 0
+      ? Math.round(
+          sortedAnalyses.reduce((s, a) => s + a.accuracyPercent, 0) /
+            evaluatedMocks
+        )
+      : 0;
+
+  const mockProgression: MockProgressionPoint[] = sortedAnalyses.map(
+    (a, idx) => {
+      const prev = idx > 0 ? sortedAnalyses[idx - 1] : null;
+      const avgTime = Math.round(
+        a.totalTimeTakenSeconds / Math.max(1, a.totalQuestions)
+      );
+      return {
+        index: idx + 1,
+        mockId: a.mockId,
+        label: `#${idx + 1} ${
+          a.mockTitle.length > 14
+            ? a.mockTitle.slice(0, 12) + "…"
+            : a.mockTitle
+        }`,
+        fullTitle: a.mockTitle,
+        date: a.createdAt.slice(0, 10),
+        mode: a.mockMode,
+        overallScore: a.overallScore,
+        accuracyPercent: a.accuracyPercent,
+        scoreDelta: prev ? a.overallScore - prev.overallScore : 0,
+        accuracyDelta: prev ? a.accuracyPercent - prev.accuracyPercent : 0,
+        avgTimePerQuestionSec: avgTime,
+        attemptedCount: a.attemptedCount,
+        totalQuestions: a.totalQuestions,
+      };
+    }
+  );
+
+  const latestScoreDelta =
+    mockProgression.length >= 2
+      ? mockProgression[mockProgression.length - 1].scoreDelta
+      : null;
+
+  const totalAttempts = roleQuestions.reduce((s, q) => s + q.attemptCount, 0);
+
+  // Error Root-Cause Pareto + Error Trend across Mocks
+  const mistakeCounts = new Map<MistakeCategory, number>();
+  const mistakeTrend: MistakeTrendPoint[] = [];
+
+  sortedAnalyses.forEach((report, idx) => {
+    const pt: MistakeTrendPoint = {
+      label: `#${idx + 1}`,
+      "Missed Edge Cases": 0,
+      "Conceptual Gap": 0,
+      "Time Pressure": 0,
+      "Unclear Structure": 0,
+      "Suboptimal Complexity": 0,
+      "Weak Trade-offs": 0,
+    };
+    for (const ev of report.questionEvaluations) {
+      if (ev.mistakeCategory && ev.mistakeCategory !== "None") {
+        mistakeCounts.set(
+          ev.mistakeCategory,
+          (mistakeCounts.get(ev.mistakeCategory) ?? 0) + 1
+        );
+        if (ev.mistakeCategory in pt) {
+          pt[ev.mistakeCategory as keyof Omit<MistakeTrendPoint, "label">] += 1;
+        }
+      }
+    }
+    mistakeTrend.push(pt);
+  });
+
+  const sortedMistakes = Array.from(mistakeCounts.entries()).sort(
+    (a, b) => b[1] - a[1]
+  );
+  const totalMistakes = sortedMistakes.reduce((s, [, c]) => s + c, 0) || 1;
+  let runningMistakes = 0;
+  const mistakePareto = sortedMistakes.map(([category, count]) => {
+    runningMistakes += count;
+    return {
+      category,
+      count,
+      cumulativePct: Math.round((runningMistakes / totalMistakes) * 100),
+    };
+  });
+
+  // Topic Mastery, Strengths & Improvement Areas
+  const topicMap = new Map<
+    string,
+    {
+      topic: string;
+      sumScore: number;
+      attempts: number;
+      weakCount: number;
+      mistakes: Map<string, number>;
+    }
+  >();
+  for (const q of roleQuestions) {
+    if (q.attemptCount === 0) continue;
+    const cur = topicMap.get(q.topicId) ?? {
+      topic: q.topic,
+      sumScore: 0,
+      attempts: 0,
+      weakCount: 0,
+      mistakes: new Map<string, number>(),
+    };
+    cur.sumScore += q.avgScore;
+    cur.attempts += 1;
+    if ((q.lastScore ?? q.avgScore) <= 60 || q.flaggedDifficult) {
+      cur.weakCount += 1;
+    }
+    if (q.lastMistakeCategory && q.lastMistakeCategory !== "None") {
+      cur.mistakes.set(
+        q.lastMistakeCategory,
+        (cur.mistakes.get(q.lastMistakeCategory) ?? 0) + 1
+      );
+    }
+    topicMap.set(q.topicId, cur);
+  }
+
+  const bottom30Set = getBottom30Topics(roleQuestions);
+  const topicMastery = Array.from(topicMap.entries())
+    .map(([topicId, data]) => ({
+      topicId,
+      topic: data.topic,
+      avgScore: Math.round(data.sumScore / data.attempts),
+      attempts: data.attempts,
+      weakCount: data.weakCount,
+      isBottom30: bottom30Set.has(topicId),
+    }))
+    .sort((a, b) => a.avgScore - b.avgScore);
+
+  const strongestTopics = [...topicMastery]
+    .filter((t) => t.avgScore > 60)
+    .sort((a, b) => b.avgScore - a.avgScore)
+    .slice(0, 5)
+    .map((t) => ({
+      topicId: t.topicId,
+      topic: t.topic,
+      avgScore: t.avgScore,
+      attempts: t.attempts,
+    }));
+
+  const improvementAreas = topicMastery
+    .filter((t) => t.avgScore <= 65 || t.isBottom30)
+    .slice(0, 5)
+    .map((t) => {
+      const mMap = topicMap.get(t.topicId)?.mistakes;
+      const topMistake = mMap
+        ? Array.from(mMap.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+          "Needs Practice"
+        : "Needs Practice";
+      return {
+        topicId: t.topicId,
+        topic: t.topic,
+        avgScore: t.avgScore,
+        attempts: t.attempts,
+        topMistake,
+      };
+    });
+
+  const weakestTopics = topicMastery
+    .filter((t) => t.isBottom30 || t.avgScore <= 60)
+    .map((t) => t.topicId);
+
+  // Branch Proficiency Radar (based on active role's Roadmap Tree!)
+  const roadmap = getRoadmapForRole(role);
+  const branchRadar: BranchRadarPoint[] = roadmap.map((branch) => {
+    const leafSet = new Set(branch.leafIds);
+    const matching = topicMastery.filter((t) => leafSet.has(t.topicId));
+    const attempts = matching.reduce((s, t) => s + t.attempts, 0);
+    const avg =
+      matching.length > 0
+        ? Math.round(
+            matching.reduce((s, t) => s + t.avgScore, 0) / matching.length
+          )
+        : 0;
+    const shortBranch = branch.title.replace(/^\d+\.\s*/, "").slice(0, 22);
+    return {
+      branch: shortBranch,
+      avgScore: avg,
+      attempts,
+      fullMark: 100,
+    };
+  });
+
+  // Difficulty Mastery Matrix
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const diffAcc: Record<
+    DifficultyLevel,
+    { sumScore: number; passed: number; count: number }
+  > = {
+    Easy: { sumScore: 0, passed: 0, count: 0 },
+    Medium: { sumScore: 0, passed: 0, count: 0 },
+    Hard: { sumScore: 0, passed: 0, count: 0 },
+  };
+  for (const report of sortedAnalyses) {
+    for (const ev of report.questionEvaluations) {
+      const q = qMap.get(ev.questionId);
+      const diff = q?.difficulty || "Medium";
+      diffAcc[diff].sumScore += ev.scoreNormalized100;
+      diffAcc[diff].passed += ev.scoreNormalized100 > 60 ? 1 : 0;
+      diffAcc[diff].count += 1;
+    }
+  }
+  const difficultyBreakdown: DifficultyStatPoint[] = (
+    ["Easy", "Medium", "Hard"] as DifficultyLevel[]
+  ).map((diff) => {
+    const d = diffAcc[diff];
+    return {
+      difficulty: diff,
+      avgScore: d.count > 0 ? Math.round(d.sumScore / d.count) : 0,
+      passRate: d.count > 0 ? Math.round((d.passed / d.count) * 100) : 0,
+      attempts: d.count,
+    };
+  });
+
+  // Performance Trend (Create vs Remix vs Daily)
+  const performanceTrend = sortedAnalyses.map((a, idx) => ({
+    index: idx + 1,
+    label:
+      a.mockTitle.length > 18
+        ? a.mockTitle.slice(0, 16) + "…"
+        : a.mockTitle,
+    date: a.createdAt.slice(0, 10),
+    createScore: a.mockMode === "create" ? a.overallScore : null,
+    remixScore: a.mockMode === "remix_retry" ? a.overallScore : null,
+    dailyScore: a.mockMode === "daily" ? a.overallScore : null,
+    accuracy: a.accuracyPercent,
+    mode: a.mockMode,
+  }));
+
+  // Time vs Score Scatter
+  const timeVsScore: DashboardAnalytics["timeVsScore"] = [];
+  for (const report of sortedAnalyses.slice(-10)) {
+    for (const ev of report.questionEvaluations) {
+      const q = qMap.get(ev.questionId);
+      const target = Math.max(1, ev.targetTimeSeconds);
+      timeVsScore.push({
+        questionTitle: q ? getQuestionTitle(q) : ev.questionId,
+        topic: q?.topic || "General",
+        timeRatioPct: Math.round((ev.timeSpentSeconds / target) * 100),
+        timeSpentSeconds: ev.timeSpentSeconds,
+        targetTimeSeconds: ev.targetTimeSeconds,
+        score: ev.scoreNormalized100,
+        quadrant: ev.quadrant,
+      });
+    }
+  }
+
+  // Daily Practice Heatmap (last 112 days)
+  const dailyMap = new Map<
+    string,
+    { count: number; scoreSum: number; scoreCnt: number }
+  >();
+  for (const m of roleMocks) {
+    const day = m.createdAt.slice(0, 10);
+    const cur = dailyMap.get(day) ?? { count: 0, scoreSum: 0, scoreCnt: 0 };
+    cur.count += m.questionIds.length;
+    if (typeof m.overallScore === "number") {
+      cur.scoreSum += m.overallScore;
+      cur.scoreCnt += 1;
+    }
+    dailyMap.set(day, cur);
+  }
+
+  const today = new Date();
+  const heatmap: DashboardAnalytics["heatmap"] = [];
+  for (let offset = 111; offset >= 0; offset--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - offset);
+    const key = d.toISOString().slice(0, 10);
+    const entry = dailyMap.get(key);
+    heatmap.push({
+      date: key,
+      count: entry?.count ?? 0,
+      avgScore:
+        entry && entry.scoreCnt > 0
+          ? Math.round(entry.scoreSum / entry.scoreCnt)
+          : null,
+    });
+  }
+
+  let streak = 0;
+  for (let i = heatmap.length - 1; i >= 0; i--) {
+    if (heatmap[i].count > 0) {
+      streak += 1;
+    } else if (i === heatmap.length - 1) {
+      continue;
+    } else {
+      break;
+    }
+  }
+
+  const weakQuestionsCount = roleQuestions.filter(
+    (q) =>
+      (q.attemptCount > 0 && (q.lastScore ?? q.avgScore) <= 60) ||
+      q.flaggedDifficult
+  ).length;
+
+  return {
+    summary: {
+      totalMocks: roleMocks.length,
+      evaluatedMocks,
+      totalQuestionsBank: roleQuestions.length,
+      totalAttempts,
+      avgScore,
+      avgAccuracy,
+      latestScoreDelta,
+      weakQuestionsCount,
+      currentStreakDays: streak,
+    },
+    mockProgression,
+    branchRadar,
+    difficultyBreakdown,
+    strongestTopics,
+    improvementAreas,
+    mistakePareto,
+    mistakeTrend,
+    topicMastery,
+    weakestTopics,
+    performanceTrend,
+    timeVsScore,
+    heatmap,
+  };
+}

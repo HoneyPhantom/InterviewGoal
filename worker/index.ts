@@ -1,0 +1,1176 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { computeTimeQuadrant } from "../src/lib/presets";
+import { resolveTopicMetadata } from "../src/lib/roadmap";
+import type {
+  AnalysisReport,
+  AppSettings,
+  JobRole,
+  MistakeCategory,
+  MockLevel,
+  MockQuestionState,
+  MockTest,
+  QuestionEvaluation,
+  SectionBreakdown,
+  TimeQuadrant,
+  UserProfile,
+} from "../src/types/domain";
+import {
+  buildClearCookieHeader,
+  buildSessionCookieHeader,
+  createSessionToken,
+  extractSessionCookie,
+  hashPin,
+  verifySessionToken,
+} from "./auth";
+import {
+  ensureInitialized,
+  getQuestionsForUser,
+  getUserSettings,
+  mapAnalysisRow,
+  mapMockRow,
+  mapUserRow,
+} from "./db";
+import {
+  checkGeminiHealthEdge,
+  GeminiRateLimitError,
+  gradeMockSubmissionEdge,
+} from "./gemini";
+import type { Bindings, Variables } from "./types";
+
+const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+const ImportQuestionSchema = z.object({
+  id: z.string().min(1, "Question id is required"),
+  topicId: z.string().optional(),
+  topic: z.string().min(1, "Topic is required"),
+  subtopic: z.string().optional(),
+  difficulty: z.enum(["Easy", "Medium", "Hard"]),
+  question: z.string().min(1, "Question text is required"),
+  idealAnswer: z.string().min(1, "idealAnswer is required"),
+  keyPoints: z.array(z.string().min(1)).min(1, "At least 1 keyPoint is required"),
+  roles: z.array(z.enum(["SDE/SWE", "QuantDeveloper"])).optional(),
+  dailyDate: z.string().nullable().optional(),
+});
+
+const ImportPayloadSchema = z.object({
+  questions: z.array(ImportQuestionSchema).min(1),
+  sourceLabel: z.string().optional(),
+  markAsDaily: z.boolean().optional(),
+  dailyDate: z.string().optional(),
+});
+
+function inferMistakeCategory(
+  scoreOutOf10: number,
+  attempted: boolean,
+  timeSpent: number,
+  targetTime: number
+): MistakeCategory {
+  if (!attempted) return "Time Pressure";
+  if (scoreOutOf10 > 6) return "None";
+  if (timeSpent <= targetTime * 0.5) return "Unclear Structure";
+  if (timeSpent > targetTime) return "Conceptual Gap";
+  return "Missed Edge Cases";
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const url = new URL(req.url);
+  return url.protocol === "https:";
+}
+
+// Initialize D1 tables & seed data once per Worker isolate
+app.use("/api/*", async (c, next) => {
+  await ensureInitialized(c.env.DB, c.env.ADMIN_PIN || "6724");
+  await next();
+});
+
+// Lightweight session check for login screen (no auth required)
+app.get("/api/auth/session", async (c) => {
+  const token = extractSessionCookie(c.req.header("cookie"));
+  const inviteRequired = Boolean(c.env.INVITE_CODE);
+  if (!token) {
+    return c.json({ user: null, inviteRequired });
+  }
+  const payload = await verifySessionToken(token, c.env.AUTH_SECRET);
+  if (!payload) {
+    return c.json({ user: null, inviteRequired });
+  }
+  const row = await c.env.DB.prepare(
+    "SELECT id, username, is_admin, default_role, created_at FROM users WHERE id = ?"
+  )
+    .bind(payload.sub)
+    .first<{
+      id: string;
+      username: string;
+      is_admin: number;
+      default_role: string;
+      created_at: string;
+    }>();
+
+  if (!row) {
+    return c.json({ user: null, inviteRequired });
+  }
+  return c.json({ user: mapUserRow(row), inviteRequired });
+});
+
+app.post("/api/auth/login", async (c) => {
+  try {
+    const body = (await c.req.json()) as {
+      username?: string;
+      pin?: string;
+      inviteCode?: string;
+      defaultRole?: JobRole;
+    };
+
+    const username = (body.username || "").trim();
+    const pin = (body.pin || "").trim();
+
+    if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) {
+      return c.json(
+        {
+          error:
+            "Username must be 2–32 characters (letters, numbers, _, ., -).",
+        },
+        { status: 400 }
+      );
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      return c.json({ error: "PIN must be exactly 4 digits." }, { status: 400 });
+    }
+
+    const adminPin = c.env.ADMIN_PIN || "6724";
+    const isAdminLogin = username.toLowerCase() === "admin";
+
+    if (isAdminLogin) {
+      if (pin !== adminPin) {
+        return c.json({ error: "Invalid admin PIN." }, { status: 401 });
+      }
+      const adminRow = await c.env.DB.prepare(
+        "SELECT id, username, is_admin, default_role, created_at FROM users WHERE username = 'admin'"
+      ).first<{
+        id: string;
+        username: string;
+        is_admin: number;
+        default_role: string;
+        created_at: string;
+      }>();
+
+      if (!adminRow) {
+        return c.json({ error: "Admin record missing." }, { status: 500 });
+      }
+      const user = mapUserRow(adminRow);
+      const token = await createSessionToken(user, c.env.AUTH_SECRET);
+      c.header(
+        "Set-Cookie",
+        buildSessionCookieHeader(token, isHttpsRequest(c.req.raw))
+      );
+      return c.json({ user, created: false });
+    }
+
+    const existing = await c.env.DB.prepare(
+      "SELECT id, username, pin_hash, is_admin, default_role, created_at FROM users WHERE username = ? COLLATE NOCASE"
+    )
+      .bind(username)
+      .first<{
+        id: string;
+        username: string;
+        pin_hash: string;
+        is_admin: number;
+        default_role: string;
+        created_at: string;
+      }>();
+
+    let user: UserProfile;
+    let created = false;
+    const computedHash = await hashPin(pin, username);
+
+    if (existing) {
+      if (existing.pin_hash !== computedHash) {
+        return c.json(
+          { error: "Incorrect 4-digit PIN for this username." },
+          { status: 401 }
+        );
+      }
+      user = mapUserRow(existing);
+    } else {
+      // Option A: Auto-register on first login (optionally gated by INVITE_CODE)
+      if (
+        c.env.INVITE_CODE &&
+        (body.inviteCode || "").trim() !== c.env.INVITE_CODE.trim()
+      ) {
+        return c.json(
+          { error: "Valid workspace invite code required for new users." },
+          { status: 403 }
+        );
+      }
+      const now = new Date().toISOString();
+      const userId = `u_${crypto.randomUUID().slice(0, 12)}`;
+      const defaultRole: JobRole =
+        body.defaultRole === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper";
+
+      await c.env.DB.batch([
+        c.env.DB.prepare(
+          "INSERT INTO users (id, username, pin_hash, is_admin, default_role, created_at) VALUES (?, ?, ?, 0, ?, ?)"
+        ).bind(userId, username, computedHash, defaultRole, now),
+        c.env.DB.prepare(
+          "INSERT OR IGNORE INTO user_settings (user_id, gemini_model, default_role, theme) VALUES (?, 'gemini-3.5-flash-lite', ?, 'light')"
+        ).bind(userId, defaultRole),
+      ]);
+
+      user = {
+        id: userId,
+        username,
+        isAdmin: false,
+        defaultRole,
+        createdAt: now,
+      };
+      created = true;
+    }
+
+    const token = await createSessionToken(user, c.env.AUTH_SECRET);
+    c.header(
+      "Set-Cookie",
+      buildSessionCookieHeader(token, isHttpsRequest(c.req.raw))
+    );
+    return c.json({ user, created });
+  } catch (err: unknown) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "Login failed" },
+      { status: 500 }
+    );
+  }
+});
+
+app.post("/api/auth/logout", (c) => {
+  c.header("Set-Cookie", buildClearCookieHeader(isHttpsRequest(c.req.raw)));
+  return c.json({ ok: true });
+});
+
+// Protect all other /api/* routes
+app.use("/api/*", async (c, next) => {
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith("/api/auth/")) {
+    return next();
+  }
+  const token = extractSessionCookie(c.req.header("cookie"));
+  if (!token) {
+    return c.json({ error: "Authentication required" }, { status: 401 });
+  }
+  const payload = await verifySessionToken(token, c.env.AUTH_SECRET);
+  if (!payload) {
+    return c.json({ error: "Session expired. Please sign in again." }, { status: 401 });
+  }
+  const row = await c.env.DB.prepare(
+    "SELECT id, username, is_admin, default_role, created_at FROM users WHERE id = ?"
+  )
+    .bind(payload.sub)
+    .first<{
+      id: string;
+      username: string;
+      is_admin: number;
+      default_role: string;
+      created_at: string;
+    }>();
+
+  if (!row) {
+    return c.json({ error: "User not found" }, { status: 401 });
+  }
+  c.set("user", mapUserRow(row));
+  return next();
+});
+
+// Single-call bootstrap for minimum Worker invocations
+app.get("/api/bootstrap", async (c) => {
+  const user = c.get("user")!;
+  const [settings, questions, mocksRes, analysesRes] = await Promise.all([
+    getUserSettings(c.env.DB, user.id, user.defaultRole),
+    getQuestionsForUser(c.env.DB, user.id),
+    c.env.DB.prepare(
+      "SELECT * FROM mocks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+    )
+      .bind(user.id)
+      .all<Record<string, unknown>>(),
+    c.env.DB.prepare(
+      "SELECT * FROM analyses WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+    )
+      .bind(user.id)
+      .all<Record<string, unknown>>(),
+  ]);
+
+  const mocks = (mocksRes.results || []).map(mapMockRow);
+  const analyses = (analysesRes.results || []).map(mapAnalysisRow);
+
+  // Compute latest Daily Mock batches per role
+  const findLatestDaily = (role: JobRole) => {
+    const matching = questions.filter((q) =>
+      role === "SDE/SWE" ? q.forSwe : q.forQuant
+    );
+    const dated = matching.filter((q) => Boolean(q.dailyDate));
+    if (dated.length === 0) return { date: null, questionIds: [] as string[] };
+    const latestDate = dated
+      .map((q) => q.dailyDate!)
+      .sort((a, b) => b.localeCompare(a))[0];
+    return {
+      date: latestDate,
+      questionIds: dated
+        .filter((q) => q.dailyDate === latestDate)
+        .map((q) => q.id),
+    };
+  };
+
+  return c.json({
+    user,
+    settings,
+    questions,
+    mocks,
+    analyses,
+    dailyByRole: {
+      "SDE/SWE": findLatestDaily("SDE/SWE"),
+      QuantDeveloper: findLatestDaily("QuantDeveloper"),
+    },
+    geminiConfigured: Boolean(
+      c.env.GEMINI_API_KEY &&
+        c.env.GEMINI_API_KEY !== "your_gemini_api_key_here"
+    ),
+  });
+});
+
+// Admin-only Question Bank import (auto-syncs shared leaf topics to both roles!)
+app.post("/api/questions/import", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can add questions to the shared Question Bank." },
+      { status: 403 }
+    );
+  }
+
+  try {
+    const rawBody = await c.req.json();
+    const payload = Array.isArray(rawBody)
+      ? { questions: rawBody }
+      : rawBody;
+    const parsed = ImportPayloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return c.json(
+        {
+          error: `Invalid question JSON at ${issue?.path.join(".") || "root"}: ${issue?.message || "check schema"}`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const now = new Date().toISOString();
+    const defaultDailyDate =
+      parsed.data.markAsDaily === false
+        ? null
+        : parsed.data.dailyDate || now.slice(0, 10);
+    const sourceLabel = parsed.data.sourceLabel || "Admin Import";
+
+    const stmts = parsed.data.questions.map((item) => {
+      const meta = resolveTopicMetadata({
+        topicId: item.topicId,
+        topic: item.topic,
+      });
+
+      // Shared leaf rule: if leaf belongs to both SDE/SWE & QuantDeveloper,
+      // automatically add to BOTH roles even if only one role was selected.
+      const explicitRoles = item.roles || [];
+      const forSwe =
+        meta.forSwe || explicitRoles.includes("SDE/SWE") ? 1 : 0;
+      const forQuant =
+        meta.forQuant || explicitRoles.includes("QuantDeveloper") ? 1 : 0;
+
+      const itemDailyDate =
+        item.dailyDate !== undefined ? item.dailyDate : defaultDailyDate;
+
+      return c.env.DB.prepare(
+        `INSERT INTO questions (
+          id, topic_id, topic, subtopic, difficulty, for_swe, for_quant,
+          question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          topic_id = excluded.topic_id,
+          topic = excluded.topic,
+          subtopic = excluded.subtopic,
+          difficulty = excluded.difficulty,
+          for_swe = excluded.for_swe,
+          for_quant = excluded.for_quant,
+          question = excluded.question,
+          ideal_answer = excluded.ideal_answer,
+          key_points_json = excluded.key_points_json,
+          source_label = excluded.source_label,
+          daily_date = COALESCE(excluded.daily_date, questions.daily_date)`
+      ).bind(
+        item.id.trim(),
+        meta.topicId,
+        meta.topic,
+        item.subtopic || meta.subtopic,
+        item.difficulty,
+        forSwe,
+        forQuant,
+        item.question.trim(),
+        item.idealAnswer.trim(),
+        JSON.stringify(item.keyPoints),
+        sourceLabel,
+        itemDailyDate,
+        user.username,
+        now
+      );
+    });
+
+    await c.env.DB.batch(stmts);
+    return c.json({
+      importedCount: stmts.length,
+      dailyDate: defaultDailyDate,
+    });
+  } catch (err: unknown) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "Failed to import questions" },
+      { status: 400 }
+    );
+  }
+});
+
+app.delete("/api/questions/:id", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can delete questions from the bank." },
+      { status: 403 }
+    );
+  }
+  const qId = c.req.param("id");
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM questions WHERE id = ?").bind(qId),
+    c.env.DB.prepare("DELETE FROM user_question_stats WHERE question_id = ?").bind(
+      qId
+    ),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Per-user note, flag, bookmark persistence
+app.patch("/api/questions/:id/note", async (c) => {
+  const user = c.get("user")!;
+  const qId = c.req.param("id");
+  const body = (await c.req.json()) as {
+    personalNote?: string;
+    flaggedDifficult?: boolean;
+    bookmarked?: boolean;
+  };
+
+  await c.env.DB.prepare(
+    `INSERT INTO user_question_stats (
+      user_id, question_id, bookmarked, flagged_difficult, personal_note
+    ) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, question_id) DO UPDATE SET
+      bookmarked = COALESCE(?, user_question_stats.bookmarked),
+      flagged_difficult = COALESCE(?, user_question_stats.flagged_difficult),
+      personal_note = COALESCE(?, user_question_stats.personal_note)`
+  )
+    .bind(
+      user.id,
+      qId,
+      body.bookmarked ? 1 : 0,
+      body.flaggedDifficult ? 1 : 0,
+      body.personalNote ?? null,
+      body.bookmarked === undefined ? null : body.bookmarked ? 1 : 0,
+      body.flaggedDifficult === undefined ? null : body.flaggedDifficult ? 1 : 0,
+      body.personalNote === undefined ? null : body.personalNote
+    )
+    .run();
+
+  return c.json({ ok: true });
+});
+
+// Create Mock (Create / Remix / Daily) — 0 Gemini calls!
+app.post("/api/mocks", async (c) => {
+  const user = c.get("user")!;
+  try {
+    const body = (await c.req.json()) as {
+      title?: string;
+      role: JobRole;
+      mode: "create" | "remix_retry" | "daily";
+      source?: string;
+      mockLevel?: MockLevel;
+      topicIds?: string[];
+      questionIds?: string[];
+      questionCount?: number;
+      timeLimitMinutes?: number;
+      dailyDate?: string;
+    };
+
+    const role: JobRole =
+      body.role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper";
+    const mode = body.mode || "create";
+    const mockLevel: MockLevel = body.mockLevel || "Mixed";
+
+    const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+    const roleQuestions = allQuestions.filter((q) =>
+      role === "SDE/SWE" ? q.forSwe : q.forQuant
+    );
+
+    let selected = [];
+    let dailyDateUsed: string | null = null;
+
+    if (mode === "daily") {
+      const dated = roleQuestions.filter((q) => Boolean(q.dailyDate));
+      if (dated.length === 0) {
+        return c.json(
+          {
+            error: `No Daily Mock questions published by admin yet for ${role}.`,
+          },
+          { status: 400 }
+        );
+      }
+      dailyDateUsed =
+        body.dailyDate ||
+        dated.map((q) => q.dailyDate!).sort((a, b) => b.localeCompare(a))[0];
+      selected = dated.filter((q) => q.dailyDate === dailyDateUsed);
+    } else if (body.questionIds && body.questionIds.length > 0) {
+      const idSet = new Set(body.questionIds);
+      selected = allQuestions.filter((q) => idSet.has(q.id));
+    } else {
+      let pool = [...roleQuestions];
+      if (body.topicIds && body.topicIds.length > 0) {
+        const tSet = new Set(body.topicIds);
+        const matches = pool.filter((q) => tSet.has(q.topicId));
+        if (matches.length > 0) pool = matches;
+      }
+      if (mockLevel !== "Mixed") {
+        const lvlMatches = pool.filter((q) => q.difficulty === mockLevel);
+        if (lvlMatches.length > 0) pool = lvlMatches;
+      }
+      const count = Math.max(1, Math.min(40, Number(body.questionCount) || 5));
+      selected = pool
+        .map((q) => ({ q, rand: Math.random() }))
+        .sort((a, b) =>
+          a.q.attemptCount !== b.q.attemptCount
+            ? a.q.attemptCount - b.q.attemptCount
+            : a.rand - b.rand
+        )
+        .slice(0, count)
+        .map((x) => x.q);
+    }
+
+    if (selected.length === 0) {
+      return c.json(
+        {
+          error:
+            "No matching questions found for this role/topic filter. Ask admin to add questions or broaden your selection.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const actualCount = selected.length;
+    const timeLimitMinutes = Math.max(
+      5,
+      Math.min(240, Number(body.timeLimitMinutes) || actualCount * 7)
+    );
+    const timeLimitSeconds = timeLimitMinutes * 60;
+    const targetTimePerQuestionSeconds = Math.round(
+      timeLimitSeconds / actualCount
+    );
+
+    const now = new Date().toISOString();
+    const questionStates: Record<string, MockQuestionState> = {};
+    selected.forEach((q, idx) => {
+      questionStates[q.id] = {
+        questionId: q.id,
+        order: idx,
+        section: q.subtopic || q.topic,
+        paletteState: idx === 0 ? "not_answered" : "not_visited",
+        answerMode: "markdown",
+        answerText: "",
+        answerCode: "",
+        codeLanguage: role === "QuantDeveloper" ? "cpp" : "typescript",
+        scratchpad: "",
+        timeSpentSeconds: 0,
+        flaggedDifficult: false,
+        bookmarked: q.bookmarked,
+        visited: idx === 0,
+      };
+    });
+
+    const mockId = `mock_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+    const title =
+      body.title?.trim() ||
+      (mode === "daily"
+        ? `${role} Daily Mock (${dailyDateUsed}) • ${actualCount}Q`
+        : mode === "remix_retry"
+          ? `${role} Weakness Remix • ${actualCount}Q`
+          : `${role} Mock (${mockLevel}) • ${actualCount}Q`);
+
+    const sections = Array.from(
+      new Set(selected.map((q) => q.subtopic || q.topic))
+    );
+    const topics = Array.from(new Set(selected.map((q) => q.topic)));
+    const questionIds = selected.map((q) => q.id);
+
+    const mock: MockTest = {
+      id: mockId,
+      userId: user.id,
+      role,
+      title,
+      mode,
+      source:
+        body.source ||
+        (mode === "daily"
+          ? `Admin Daily Drop (${dailyDateUsed})`
+          : mode === "remix_retry"
+            ? "Mistake Vault Remix"
+            : `${role} Bank`),
+      mockLevel,
+      dailyDate: dailyDateUsed,
+      sections,
+      topics,
+      timeLimitSeconds,
+      remainingSeconds: timeLimitSeconds,
+      targetTimePerQuestionSeconds,
+      status: "in_progress",
+      currentQuestionIndex: 0,
+      questionIds,
+      questionStates,
+      createdAt: now,
+      startedAt: now,
+    };
+
+    await c.env.DB.prepare(
+      `INSERT INTO mocks (
+        id, user_id, role, title, mode, source, mock_level, daily_date,
+        sections_json, topics_json, time_limit_seconds, remaining_seconds,
+        target_time_per_question_seconds, status, current_question_index,
+        question_ids_json, question_states_json, created_at, started_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
+    )
+      .bind(
+        mock.id,
+        mock.userId,
+        mock.role,
+        mock.title,
+        mock.mode,
+        mock.source,
+        mock.mockLevel,
+        mock.dailyDate ?? null,
+        JSON.stringify(mock.sections),
+        JSON.stringify(mock.topics),
+        mock.timeLimitSeconds,
+        mock.remainingSeconds,
+        mock.targetTimePerQuestionSeconds,
+        mock.status,
+        JSON.stringify(mock.questionIds),
+        JSON.stringify(mock.questionStates),
+        mock.createdAt,
+        mock.startedAt
+      )
+      .run();
+
+    return c.json({ mock, questions: selected });
+  } catch (err: unknown) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "Failed to create mock" },
+      { status: 500 }
+    );
+  }
+});
+
+app.get("/api/mocks/:id", async (c) => {
+  const user = c.get("user")!;
+  const mockId = c.req.param("id");
+  const mockRow = await c.env.DB.prepare(
+    "SELECT * FROM mocks WHERE id = ? AND user_id = ?"
+  )
+    .bind(mockId, user.id)
+    .first<Record<string, unknown>>();
+
+  if (!mockRow) {
+    return c.json({ error: "Mock not found" }, { status: 404 });
+  }
+  const mock = mapMockRow(mockRow);
+  const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+  const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+  const questions = mock.questionIds
+    .map((id) => qMap.get(id))
+    .filter(Boolean);
+
+  const analysisRow = await c.env.DB.prepare(
+    "SELECT * FROM analyses WHERE mock_id = ? AND user_id = ?"
+  )
+    .bind(mockId, user.id)
+    .first<Record<string, unknown>>();
+
+  return c.json({
+    mock,
+    questions,
+    analysis: analysisRow ? mapAnalysisRow(analysisRow) : null,
+  });
+});
+
+app.delete("/api/mocks/:id", async (c) => {
+  const user = c.get("user")!;
+  const mockId = c.req.param("id");
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM mocks WHERE id = ? AND user_id = ?").bind(
+      mockId,
+      user.id
+    ),
+    c.env.DB.prepare("DELETE FROM analyses WHERE mock_id = ? AND user_id = ?").bind(
+      mockId,
+      user.id
+    ),
+  ]);
+  return c.json({ ok: true });
+});
+
+// Single-call Gemini grading + batched D1 persistence
+app.post("/api/mocks/:id/submit", async (c) => {
+  const user = c.get("user")!;
+  const mockId = c.req.param("id");
+
+  try {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      remainingSeconds?: number;
+      questionStates?: Record<string, Partial<MockQuestionState>>;
+    };
+
+    const [mockRow, allQuestions, settings, existingAnalysis] =
+      await Promise.all([
+        c.env.DB.prepare("SELECT * FROM mocks WHERE id = ? AND user_id = ?")
+          .bind(mockId, user.id)
+          .first<Record<string, unknown>>(),
+        getQuestionsForUser(c.env.DB, user.id),
+        getUserSettings(c.env.DB, user.id, user.defaultRole),
+        c.env.DB.prepare(
+          "SELECT id FROM analyses WHERE mock_id = ? AND user_id = ?"
+        )
+          .bind(mockId, user.id)
+          .first<{ id: string }>(),
+      ]);
+
+    if (!mockRow) {
+      return c.json({ error: "Mock not found" }, { status: 404 });
+    }
+    const mock = mapMockRow(mockRow);
+
+    const mergedStates: Record<string, MockQuestionState> = {
+      ...mock.questionStates,
+    };
+    if (body.questionStates) {
+      for (const [qId, patch] of Object.entries(body.questionStates)) {
+        if (mergedStates[qId]) {
+          mergedStates[qId] = { ...mergedStates[qId], ...patch };
+        }
+      }
+    }
+
+    const finalRemaining =
+      typeof body.remainingSeconds === "number"
+        ? Math.max(0, body.remainingSeconds)
+        : mock.remainingSeconds;
+
+    const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+
+    const submissionItems = mock.questionIds
+      .map((qId) => {
+        const q = qMap.get(qId);
+        const st = mergedStates[qId];
+        if (!q || !st) return null;
+
+        const hasText = st.answerText.trim().length > 0;
+        const codeTrim = st.answerCode.trim();
+        const attempted = hasText || codeTrim.length > 0;
+
+        return {
+          questionId: q.id,
+          topic: q.topic,
+          section: q.subtopic || q.topic,
+          difficulty: q.difficulty,
+          question: q.question,
+          idealAnswer: q.idealAnswer,
+          keyPoints: q.keyPoints,
+          attempted,
+          answerText: st.answerText,
+          answerCode: st.answerCode,
+          codeLanguage: st.codeLanguage,
+          timeSpentSeconds: st.timeSpentSeconds,
+          targetTimeSeconds: mock.targetTimePerQuestionSeconds,
+          flaggedDifficult: st.flaggedDifficult,
+          bookmarked: st.bookmarked,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    let gradingStatus: AnalysisReport["gradingStatus"] = "graded";
+    let gradingModel: string | undefined;
+    let gradingError: string | undefined;
+    let overallScore = 0;
+    let summaryFeedback = "";
+    const evalById = new Map<
+      string,
+      {
+        score: number;
+        strengths: string[];
+        missingPoints: string[];
+        improvedAnswer: string;
+      }
+    >();
+
+    try {
+      const graded = await gradeMockSubmissionEdge({
+        apiKey: c.env.GEMINI_API_KEY,
+        model: settings.geminiModel,
+        mockTitle: mock.title,
+        items: submissionItems,
+      });
+      gradingStatus = "graded";
+      gradingModel = graded.modelUsed;
+      overallScore = graded.overallScore;
+      summaryFeedback = graded.summaryFeedback;
+      graded.results.forEach((r) => evalById.set(r.questionId, r));
+    } catch (err: unknown) {
+      if (err instanceof GeminiRateLimitError) {
+        gradingStatus = "rate_limited";
+        gradingError = err.message;
+        summaryFeedback =
+          "Gemini API rate limit (429) reached. Your answers have been saved locally alongside each question's Ideal Answer and Key Points. Click 'Retry AI Grading' once your quota resets.";
+      } else {
+        gradingStatus = "fallback_local";
+        gradingError =
+          err instanceof Error ? err.message : "AI grading unavailable.";
+        summaryFeedback =
+          "AI grading is temporarily unavailable. Review your answers directly against each question's local Ideal Answer and Key Points below.";
+      }
+    }
+
+    const quadrantCounts: Record<TimeQuadrant, number> = {
+      fast_and_strong: 0,
+      overtime_and_strong: 0,
+      rushed_and_weak: 0,
+      overtime_and_weak: 0,
+    };
+
+    const questionEvaluations: QuestionEvaluation[] = submissionItems.map(
+      (item) => {
+        const ev = evalById.get(item.questionId);
+        const scoreOutOf10 =
+          gradingStatus === "graded" && ev
+            ? item.attempted
+              ? ev.score
+              : 0
+            : 0;
+        const scoreNormalized100 = scoreOutOf10 * 10;
+        const quadrant = computeTimeQuadrant(
+          item.timeSpentSeconds,
+          item.targetTimeSeconds,
+          scoreNormalized100
+        );
+        if (gradingStatus === "graded") {
+          quadrantCounts[quadrant] += 1;
+        }
+        const mistakeCategory =
+          gradingStatus === "graded"
+            ? inferMistakeCategory(
+                scoreOutOf10,
+                item.attempted,
+                item.timeSpentSeconds,
+                item.targetTimeSeconds
+              )
+            : "None";
+
+        return {
+          questionId: item.questionId,
+          score: scoreOutOf10,
+          scoreNormalized100,
+          attempted: item.attempted,
+          timeSpentSeconds: item.timeSpentSeconds,
+          targetTimeSeconds: item.targetTimeSeconds,
+          quadrant,
+          mistakeCategory,
+          strengths: ev?.strengths ?? [],
+          missingPoints:
+            ev?.missingPoints ??
+            (gradingStatus === "graded" ? [] : item.keyPoints),
+          improvedAnswer: ev?.improvedAnswer ?? item.idealAnswer,
+          idealAnswer: item.idealAnswer,
+          keyPoints: item.keyPoints,
+        };
+      }
+    );
+
+    const totalQuestions = Math.max(1, questionEvaluations.length);
+    if (gradingStatus === "graded" && overallScore === 0) {
+      overallScore = Math.round(
+        questionEvaluations.reduce((s, e) => s + e.scoreNormalized100, 0) /
+          totalQuestions
+      );
+    }
+    const passedCount = questionEvaluations.filter(
+      (e) => e.scoreNormalized100 > 60
+    ).length;
+    const accuracyPercent =
+      gradingStatus === "graded"
+        ? Math.round((passedCount / totalQuestions) * 100)
+        : 0;
+    const attemptedCount = questionEvaluations.filter((e) => e.attempted).length;
+    const totalTimeTakenSeconds = Math.max(
+      mock.timeLimitSeconds - finalRemaining,
+      questionEvaluations.reduce((s, e) => s + e.timeSpentSeconds, 0)
+    );
+
+    const sectionMap = new Map<
+      string,
+      { scoreSum: number; attempted: number; total: number; timeSum: number }
+    >();
+    submissionItems.forEach((item, idx) => {
+      const ev = questionEvaluations[idx];
+      const cur = sectionMap.get(item.section) ?? {
+        scoreSum: 0,
+        attempted: 0,
+        total: 0,
+        timeSum: 0,
+      };
+      cur.scoreSum += ev.scoreNormalized100;
+      cur.attempted += ev.attempted ? 1 : 0;
+      cur.total += 1;
+      cur.timeSum += item.timeSpentSeconds;
+      sectionMap.set(item.section, cur);
+    });
+
+    const sectionBreakdown: SectionBreakdown[] = Array.from(
+      sectionMap.entries()
+    ).map(([section, data]) => ({
+      section,
+      avgScore: Math.round(data.scoreSum / data.total),
+      attempted: data.attempted,
+      total: data.total,
+      avgTimeSeconds: Math.round(data.timeSum / data.total),
+    }));
+
+    const now = new Date().toISOString();
+    const analysisId =
+      existingAnalysis?.id ||
+      `analysis_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+
+    const report: AnalysisReport = {
+      id: analysisId,
+      mockId: mock.id,
+      userId: user.id,
+      role: mock.role,
+      mockTitle: mock.title,
+      mockMode: mock.mode,
+      createdAt: now,
+      overallScore,
+      summaryFeedback,
+      gradingStatus,
+      gradingModel,
+      gradingError,
+      accuracyPercent,
+      attemptedCount,
+      totalQuestions: questionEvaluations.length,
+      totalTimeTakenSeconds,
+      timeLimitSeconds: mock.timeLimitSeconds,
+      targetTimePerQuestionSeconds: mock.targetTimePerQuestionSeconds,
+      sectionBreakdown,
+      quadrantCounts,
+      questionEvaluations,
+    };
+
+    const batchStmts: D1PreparedStatement[] = [
+      c.env.DB.prepare(
+        `INSERT INTO analyses (
+          id, mock_id, user_id, role, mock_title, mock_mode, created_at,
+          overall_score, summary_feedback, grading_status, grading_model, grading_error,
+          accuracy_percent, attempted_count, total_questions, total_time_taken_seconds,
+          time_limit_seconds, target_time_per_question_seconds,
+          section_breakdown_json, quadrant_counts_json, question_evaluations_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          overall_score = excluded.overall_score,
+          summary_feedback = excluded.summary_feedback,
+          grading_status = excluded.grading_status,
+          grading_model = excluded.grading_model,
+          grading_error = excluded.grading_error,
+          accuracy_percent = excluded.accuracy_percent,
+          section_breakdown_json = excluded.section_breakdown_json,
+          quadrant_counts_json = excluded.quadrant_counts_json,
+          question_evaluations_json = excluded.question_evaluations_json`
+      ).bind(
+        report.id,
+        report.mockId,
+        report.userId,
+        report.role,
+        report.mockTitle,
+        report.mockMode,
+        report.createdAt,
+        report.overallScore,
+        report.summaryFeedback,
+        report.gradingStatus,
+        report.gradingModel ?? null,
+        report.gradingError ?? null,
+        report.accuracyPercent,
+        report.attemptedCount,
+        report.totalQuestions,
+        report.totalTimeTakenSeconds,
+        report.timeLimitSeconds,
+        report.targetTimePerQuestionSeconds,
+        JSON.stringify(report.sectionBreakdown),
+        JSON.stringify(report.quadrantCounts),
+        JSON.stringify(report.questionEvaluations)
+      ),
+      c.env.DB.prepare(
+        `UPDATE mocks SET
+          remaining_seconds = ?,
+          question_states_json = ?,
+          status = ?,
+          submitted_at = ?,
+          overall_score = ?,
+          accuracy_percent = ?,
+          total_time_taken_seconds = ?,
+          analysis_id = ?
+        WHERE id = ? AND user_id = ?`
+      ).bind(
+        finalRemaining,
+        JSON.stringify(mergedStates),
+        gradingStatus === "graded" ? "evaluated" : "submitted",
+        now,
+        gradingStatus === "graded" ? overallScore : null,
+        gradingStatus === "graded" ? accuracyPercent : null,
+        totalTimeTakenSeconds,
+        report.id,
+        mock.id,
+        user.id
+      ),
+    ];
+
+    // Update per-user question stats in same batch
+    for (const ev of questionEvaluations) {
+      const q = qMap.get(ev.questionId);
+      const st = mergedStates[ev.questionId];
+      if (!q || !st) continue;
+
+      if (gradingStatus === "graded") {
+        const newAttemptCount = q.attemptCount + 1;
+        const newAvgScore = Math.round(
+          (q.avgScore * q.attemptCount + ev.scoreNormalized100) / newAttemptCount
+        );
+        batchStmts.push(
+          c.env.DB.prepare(
+            `INSERT INTO user_question_stats (
+              user_id, question_id, attempt_count, avg_score, last_score, last_score_10,
+              flag_count, bookmarked, flagged_difficult, last_mistake_category, last_attempted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, question_id) DO UPDATE SET
+              attempt_count = excluded.attempt_count,
+              avg_score = excluded.avg_score,
+              last_score = excluded.last_score,
+              last_score_10 = excluded.last_score_10,
+              flag_count = user_question_stats.flag_count + ?,
+              bookmarked = MAX(user_question_stats.bookmarked, excluded.bookmarked),
+              flagged_difficult = MAX(user_question_stats.flagged_difficult, excluded.flagged_difficult),
+              last_mistake_category = excluded.last_mistake_category,
+              last_attempted_at = excluded.last_attempted_at`
+          ).bind(
+            user.id,
+            q.id,
+            newAttemptCount,
+            newAvgScore,
+            ev.scoreNormalized100,
+            ev.score,
+            st.flaggedDifficult ? 1 : 0,
+            st.bookmarked ? 1 : 0,
+            st.flaggedDifficult ? 1 : 0,
+            ev.mistakeCategory,
+            now,
+            st.flaggedDifficult ? 1 : 0
+          )
+        );
+      } else {
+        batchStmts.push(
+          c.env.DB.prepare(
+            `INSERT INTO user_question_stats (
+              user_id, question_id, flag_count, bookmarked, flagged_difficult
+            ) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, question_id) DO UPDATE SET
+              flag_count = user_question_stats.flag_count + ?,
+              bookmarked = MAX(user_question_stats.bookmarked, excluded.bookmarked),
+              flagged_difficult = MAX(user_question_stats.flagged_difficult, excluded.flagged_difficult)`
+          ).bind(
+            user.id,
+            q.id,
+            st.flaggedDifficult ? 1 : 0,
+            st.bookmarked ? 1 : 0,
+            st.flaggedDifficult ? 1 : 0,
+            st.flaggedDifficult ? 1 : 0
+          )
+        );
+      }
+    }
+
+    await c.env.DB.batch(batchStmts);
+    return c.json({
+      analysis: report,
+      rateLimited: gradingStatus === "rate_limited",
+    });
+  } catch (err: unknown) {
+    return c.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to submit mock test",
+      },
+      { status: 500 }
+    );
+  }
+});
+
+app.put("/api/settings", async (c) => {
+  const user = c.get("user")!;
+  const body = (await c.req.json()) as Partial<AppSettings>;
+  const current = await getUserSettings(c.env.DB, user.id, user.defaultRole);
+  const next: AppSettings = {
+    geminiModel: body.geminiModel || current.geminiModel,
+    defaultRole:
+      body.defaultRole === "SDE/SWE"
+        ? "SDE/SWE"
+        : body.defaultRole === "QuantDeveloper"
+          ? "QuantDeveloper"
+          : current.defaultRole,
+    theme: body.theme === "dark" ? "dark" : body.theme === "light" ? "light" : current.theme,
+  };
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO user_settings (user_id, gemini_model, default_role, theme)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         gemini_model = excluded.gemini_model,
+         default_role = excluded.default_role,
+         theme = excluded.theme`
+    ).bind(user.id, next.geminiModel, next.defaultRole, next.theme),
+    c.env.DB.prepare("UPDATE users SET default_role = ? WHERE id = ?").bind(
+      next.defaultRole,
+      user.id
+    ),
+  ]);
+
+  return c.json({ settings: next });
+});
+
+app.get("/api/health", async (c) => {
+  const user = c.get("user")!;
+  const ping = c.req.query("ping") === "true";
+  const settings = await getUserSettings(c.env.DB, user.id, user.defaultRole);
+  const gemini = await checkGeminiHealthEdge(
+    c.env.GEMINI_API_KEY,
+    ping,
+    settings.geminiModel
+  );
+  return c.json({ gemini });
+});
+
+// Fallback for non-API requests in dev (in prod run_worker_first serves static assets directly)
+app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+
+export default app;
