@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  CalendarClock,
+  CheckCircle2,
   CheckSquare,
   Clock,
   Database,
@@ -11,17 +13,29 @@ import {
   SlidersHorizontal,
   Square,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
 import { getQuestionTitle } from "@/lib/presets";
 import { getLeavesForRole } from "@/lib/roadmap";
-import type { MockLevel, MockTest } from "@/types/domain";
+import type { DifficultyLevel, MockTest } from "@/types/domain";
 
-export default function CreateMockPage() {
+const ALL_DIFFS: DifficultyLevel[] = ["Easy", "Medium", "Hard"];
+
+function CreateMockContent() {
   const router = useRouter();
-  const { user, activeRole, questions, refreshBootstrap } = useApp();
+  const searchParams = useSearchParams();
+  const modeTab: "custom" | "daily" =
+    searchParams.get("mode") === "daily" ? "daily" : "custom";
+  const setModeTab = (next: "custom" | "daily") => {
+    router.replace(next === "daily" ? "/create?mode=daily" : "/create", {
+      scroll: false,
+    });
+  };
+
+  const { user, activeRole, questions, mocks, refreshBootstrap } = useApp();
   const [importOpen, setImportOpen] = useState(false);
 
   const roleQuestions = useMemo(
@@ -32,6 +46,41 @@ export default function CreateMockPage() {
     [questions, activeRole]
   );
 
+  // Daily Mock data
+  const dailyDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const q of roleQuestions) {
+      if (q.dailyDate) set.add(q.dailyDate);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [roleQuestions]);
+
+  const [selectedDailyDate, setSelectedDailyDate] = useState<string | null>(
+    null
+  );
+  const activeDailyDate = selectedDailyDate || dailyDates[0] || null;
+
+  const dailyQuestions = useMemo(() => {
+    if (!activeDailyDate) return [];
+    return roleQuestions.filter((q) => q.dailyDate === activeDailyDate);
+  }, [roleQuestions, activeDailyDate]);
+
+  const pastDailyAttempts = useMemo(
+    () =>
+      mocks.filter(
+        (m) =>
+          m.role === activeRole &&
+          m.mode === "daily" &&
+          m.dailyDate === activeDailyDate
+      ),
+    [mocks, activeRole, activeDailyDate]
+  );
+
+  const [dailyTimeLimit, setDailyTimeLimit] = useState<number | null>(null);
+  const resolvedDailyMinutes =
+    dailyTimeLimit ?? Math.max(10, dailyQuestions.length * 7);
+
+  // Custom Mock state
   const availableLeaves = useMemo(() => {
     const roleLeaves = getLeavesForRole(activeRole);
     const counts = new Map<string, number>();
@@ -44,7 +93,11 @@ export default function CreateMockPage() {
   }, [activeRole, roleQuestions]);
 
   const [title, setTitle] = useState("");
-  const [mockLevel, setMockLevel] = useState<MockLevel>("Mixed");
+  const [selectedDiffs, setSelectedDiffs] = useState<DifficultyLevel[]>([
+    "Easy",
+    "Medium",
+    "Hard",
+  ]);
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
   const [manualSelection, setManualSelection] = useState<Set<string>>(new Set());
   const [useManualPick, setUseManualPick] = useState(false);
@@ -62,12 +115,21 @@ export default function CreateMockPage() {
       ) {
         return false;
       }
-      if (mockLevel !== "Mixed" && q.difficulty !== mockLevel) {
+      if (!selectedDiffs.includes(q.difficulty)) {
         return false;
       }
       return true;
     });
-  }, [roleQuestions, selectedTopicIds, mockLevel]);
+  }, [roleQuestions, selectedTopicIds, selectedDiffs]);
+
+  const toggleDiff = (diff: DifficultyLevel) => {
+    setSelectedDiffs((prev) => {
+      if (prev.includes(diff)) {
+        return prev.length > 1 ? prev.filter((d) => d !== diff) : prev;
+      }
+      return [...prev, diff];
+    });
+  };
 
   const toggleTopicId = (tid: string) => {
     setSelectedTopicIds((prev) =>
@@ -86,13 +148,13 @@ export default function CreateMockPage() {
 
   const effectiveCount = useManualPick
     ? manualSelection.size
-    : Math.min(questionCount, Math.max(1, matchingPool.length));
+    : Math.min(questionCount, Math.max(0, matchingPool.length));
 
   const targetMinutesPerQ = (
     timeLimitMinutes / Math.max(1, effectiveCount)
   ).toFixed(1);
 
-  const handleStartMock = async () => {
+  const handleStartCustomMock = async () => {
     setCreating(true);
     setError(null);
     try {
@@ -103,7 +165,7 @@ export default function CreateMockPage() {
           title: title.trim() || undefined,
           role: activeRole,
           mode: "create",
-          mockLevel,
+          difficulties: selectedDiffs,
           topicIds: selectedTopicIds.length > 0 ? selectedTopicIds : undefined,
           questionIds: useManualPick ? Array.from(manualSelection) : undefined,
           questionCount: effectiveCount,
@@ -112,7 +174,7 @@ export default function CreateMockPage() {
       });
       const data = (await res.json()) as { mock?: MockTest; error?: string };
       if (!res.ok || !data.mock) {
-        throw new Error(data.error || "Failed to assemble mock test");
+        throw new Error(data.error || "Failed to start mock test");
       }
       await refreshBootstrap();
       router.push(`/test?id=${encodeURIComponent(data.mock.id)}`);
@@ -124,256 +186,480 @@ export default function CreateMockPage() {
     }
   };
 
+  const handleStartDailyMock = async () => {
+    if (!activeDailyDate || dailyQuestions.length === 0) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/mocks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: activeRole,
+          mode: "daily",
+          dailyDate: activeDailyDate,
+          timeLimitMinutes: resolvedDailyMinutes,
+        }),
+      });
+      const data = (await res.json()) as { mock?: MockTest; error?: string };
+      if (!res.ok || !data.mock) {
+        throw new Error(data.error || "Failed to start Daily Mock");
+      }
+      await refreshBootstrap();
+      router.push(`/test?id=${encodeURIComponent(data.mock.id)}`);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Failed to start Daily Mock"
+      );
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header & Mode Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
-          <h2 className="text-lg font-bold">
-            Create Custom {activeRole} Mock Exam
+          <h2 className="text-lg font-bold text-[#0A224E] dark:text-white">
+            Create {activeRole} Mock Test
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Select roadmap leaf topics from the {activeRole} bank (
-            {roleQuestions.length} questions). Unlimited custom mocks; 1 Gemini
-            grading call on submission.
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            {roleQuestions.length} questions ready in {activeRole} bank
           </p>
         </div>
-        {user?.isAdmin && (
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
-          >
-            <FileJson className="h-3.5 w-3.5" />
-            Admin: Add Questions (JSON)
-          </button>
-        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setModeTab("custom")}
+              className={`rounded-lg px-3.5 py-2 transition ${
+                modeTab === "custom"
+                  ? "bg-[#1557C0] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#0A224E] dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              Custom Mock
+            </button>
+            <button
+              type="button"
+              onClick={() => setModeTab("daily")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
+                modeTab === "daily"
+                  ? "bg-[#F2541B] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#0A224E] dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              Daily Mock ({dailyQuestions.length})
+            </button>
+          </div>
+
+          {user?.isAdmin && (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1557C0]/30 bg-[#EEF4FF] px-3.5 py-2 text-xs font-bold text-[#1557C0] hover:bg-[#1557C0]/15 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/20 dark:text-sky-300"
+            >
+              <FileJson className="h-3.5 w-3.5" />
+              Admin: Add Questions
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+        <div className="rounded-xl border border-[#F2541B]/40 bg-[#FFF5F0] px-4 py-3 text-sm font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
           {error}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="space-y-6 lg:col-span-7">
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold">
-                Mock Title (Optional)
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={`e.g., ${activeRole} Practice Sprint`}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-              />
+      {modeTab === "daily" ? (
+        <div className="space-y-5">
+          {dailyQuestions.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
+              <CalendarClock className="mx-auto h-8 w-8 text-[#F2541B]" />
+              <h3 className="mt-2 text-base font-bold text-[#0A224E] dark:text-white">
+                No Daily Mock Published for {activeRole}
+              </h3>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                {user?.isAdmin
+                  ? "Use Admin: Add Questions above to publish today's drop."
+                  : "Switch to Custom Mock to build your own test."}
+              </p>
+              <button
+                type="button"
+                onClick={() => setModeTab("custom")}
+                className="mt-4 rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E]"
+              >
+                Open Custom Mock
+              </button>
             </div>
+          ) : (
+            <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+                <div>
+                  <span className="inline-block rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-xs font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
+                    Daily Drop • {activeDailyDate}
+                  </span>
+                  <h3 className="mt-1.5 text-lg font-bold text-[#0A224E] dark:text-white">
+                    {dailyQuestions.length} Questions • {resolvedDailyMinutes}{" "}
+                    min
+                  </h3>
+                </div>
 
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Layers className="h-3.5 w-3.5 text-indigo-600" />
-                  Filter by Roadmap Leaves (
-                  {selectedTopicIds.length === 0
-                    ? "All Topics"
-                    : `${selectedTopicIds.length} selected`}
-                  )
-                </span>
-                {selectedTopicIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3">
+                  {dailyDates.length > 1 && (
+                    <select
+                      value={activeDailyDate || ""}
+                      onChange={(e) => setSelectedDailyDate(e.target.value)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {dailyDates.map((d) => (
+                        <option key={d} value={d}>
+                          Drop: {d}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => setSelectedTopicIds([])}
-                    className="text-[11px] font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                    disabled={creating}
+                    onClick={handleStartDailyMock}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#F2541B] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#D94612] disabled:opacity-50"
                   >
-                    Reset to All
+                    {creating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {creating ? "Starting..." : "Start Daily Mock"}
                   </button>
-                )}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {availableLeaves.map((leaf) => {
-                  const active = selectedTopicIds.includes(leaf.id);
+
+              <div className="max-w-sm">
+                <label className="mb-1 flex justify-between text-xs font-semibold">
+                  <span>Timer Override</span>
+                  <span className="font-mono font-bold text-[#1557C0] dark:text-sky-300">
+                    {resolvedDailyMinutes} min
+                  </span>
+                </label>
+                <input
+                  type="range"
+                  min={10}
+                  max={180}
+                  step={5}
+                  value={resolvedDailyMinutes}
+                  onChange={(e) => setDailyTimeLimit(Number(e.target.value))}
+                  className="w-full"
+                />
+              </div>
+
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {dailyQuestions.map((q, idx) => (
+                  <div
+                    key={q.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="mr-2 font-mono text-xs font-bold text-[#1557C0] dark:text-sky-300">
+                        #{idx + 1}
+                      </span>
+                      <span className="font-semibold text-[#0A224E] dark:text-white">
+                        {getQuestionTitle(q)}
+                      </span>
+                      <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500">
+                        <span>{q.topic}</span>
+                        <span>• {q.difficulty}</span>
+                        {q.forSwe && q.forQuant && (
+                          <span className="rounded bg-[#ECFDF3] px-1.5 py-0.5 text-[11px] font-semibold text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300">
+                            SWE + Quant
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {pastDailyAttempts.length > 0 && (
+                <div className="pt-1">
+                  <div className="mb-2 text-xs font-bold text-slate-500">
+                    Previous Attempts ({activeDailyDate})
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {pastDailyAttempts.map((m) => (
+                      <Link
+                        key={m.id}
+                        href={
+                          m.status === "evaluated"
+                            ? `/analysis?id=${encodeURIComponent(m.id)}`
+                            : `/test?id=${encodeURIComponent(m.id)}`
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0CA84B]" />
+                        {m.status === "evaluated"
+                          ? `Score: ${m.overallScore ?? 0}/100`
+                          : "Resume"}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-7">
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#0A224E] dark:text-slate-200">
+                  Mock Title (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={`${activeRole} Practice Mock`}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                />
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[#0A224E] dark:text-slate-200">
+                    <Layers className="h-4 w-4 text-[#1557C0]" />
+                    Topics (
+                    {selectedTopicIds.length === 0
+                      ? "All"
+                      : `${selectedTopicIds.length} selected`}
+                    )
+                  </span>
+                  {selectedTopicIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTopicIds([])}
+                      className="text-xs font-bold text-[#1557C0] hover:underline dark:text-sky-300"
+                    >
+                      Clear filter
+                    </button>
+                  )}
+                </div>
+                <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                  {availableLeaves.map((leaf) => {
+                    const active = selectedTopicIds.includes(leaf.id);
+                    return (
+                      <button
+                        key={leaf.id}
+                        type="button"
+                        onClick={() => toggleTopicId(leaf.id)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? "border-[#1557C0] bg-[#EEF4FF] text-[#1557C0] dark:border-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400"
+                        }`}
+                      >
+                        {leaf.label} ({leaf.count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-sm font-bold text-[#0A224E] dark:text-white">
+                  <SlidersHorizontal className="h-4 w-4 text-[#1557C0]" />
+                  Difficulty Range &amp; Timing
+                </span>
+                <div className="flex gap-1.5 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDiffs(["Easy", "Medium"])}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    Easy–Med
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDiffs(["Medium", "Hard"])}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    Med–Hard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDiffs(["Easy", "Medium", "Hard"])}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  >
+                    All
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {ALL_DIFFS.map((lvl) => {
+                  const active = selectedDiffs.includes(lvl);
                   return (
                     <button
-                      key={leaf.id}
+                      key={lvl}
                       type="button"
-                      onClick={() => toggleTopicId(leaf.id)}
-                      className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      onClick={() => toggleDiff(lvl)}
+                      className={`rounded-xl border py-2.5 text-xs font-bold transition ${
                         active
-                          ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400"
+                          ? "border-[#1557C0] bg-[#1557C0] text-white"
+                          : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                       }`}
                     >
-                      {leaf.label} ({leaf.count})
+                      {lvl}
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
 
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
-              Difficulty, Question Count &amp; Timer
-            </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center justify-between text-xs font-bold">
+                    <span>Questions</span>
+                    <span className="font-mono text-[#1557C0] dark:text-sky-300">
+                      {effectiveCount} / {matchingPool.length}
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    disabled={useManualPick || matchingPool.length === 0}
+                    min={1}
+                    max={Math.max(1, Math.min(40, matchingPool.length))}
+                    value={Math.min(
+                      questionCount,
+                      Math.max(1, Math.min(40, matchingPool.length))
+                    )}
+                    onChange={(e) => {
+                      const count = Number(e.target.value);
+                      setQuestionCount(count);
+                      setTimeLimitMinutes(count * 7);
+                    }}
+                    className="w-full disabled:opacity-40"
+                  />
+                </div>
 
-            <div className="grid grid-cols-4 gap-2">
-              {(["Easy", "Medium", "Hard", "Mixed"] as MockLevel[]).map(
-                (lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setMockLevel(lvl)}
-                    className={`rounded-lg border py-2 text-xs font-semibold transition ${
-                      mockLevel === lvl
-                        ? "border-indigo-600 bg-indigo-600 text-white"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                    }`}
-                  >
-                    {lvl}
-                  </button>
-                )
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 flex items-center justify-between text-xs font-semibold">
-                  <span>Question Count</span>
-                  <span className="font-mono text-indigo-600">
-                    {effectiveCount} Qs (Pool: {matchingPool.length})
-                  </span>
-                </label>
-                <input
-                  type="range"
-                  disabled={useManualPick}
-                  min={1}
-                  max={Math.max(1, matchingPool.length)}
-                  value={Math.min(
-                    questionCount,
-                    Math.max(1, matchingPool.length)
-                  )}
-                  onChange={(e) => {
-                    const count = Number(e.target.value);
-                    setQuestionCount(count);
-                    setTimeLimitMinutes(count * 7);
-                  }}
-                  className="w-full disabled:opacity-40"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 flex items-center justify-between text-xs font-semibold">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" />
-                    Time Limit (minutes)
-                  </span>
-                  <span className="font-mono text-indigo-600">
-                    {timeLimitMinutes} min ({targetMinutesPerQ}m/Q)
-                  </span>
-                </label>
-                <input
-                  type="range"
-                  min={5}
-                  max={180}
-                  step={5}
-                  value={timeLimitMinutes}
-                  onChange={(e) => setTimeLimitMinutes(Number(e.target.value))}
-                  className="w-full"
-                />
+                <div>
+                  <label className="mb-1 flex items-center justify-between text-xs font-bold">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" />
+                      Time Limit
+                    </span>
+                    <span className="font-mono text-[#1557C0] dark:text-sky-300">
+                      {timeLimitMinutes} min ({targetMinutesPerQ}m/Q)
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={5}
+                    max={180}
+                    step={5}
+                    value={timeLimitMinutes}
+                    onChange={(e) =>
+                      setTimeLimitMinutes(Number(e.target.value))
+                    }
+                    className="w-full"
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div className="space-y-5 lg:col-span-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold">
-                <Database className="h-4 w-4 text-indigo-600" />
-                Matching {activeRole} Bank ({matchingPool.length})
-              </h3>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={useManualPick}
-                  onChange={(e) => setUseManualPick(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                Pick manually
-              </label>
-            </div>
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#0A224E] dark:text-white">
+                  <Database className="h-4 w-4 text-[#1557C0]" />
+                  Matching Pool ({matchingPool.length})
+                </h3>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={useManualPick}
+                    onChange={(e) => setUseManualPick(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  Manual pick
+                </label>
+              </div>
 
-            <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-              {matchingPool.length === 0 ? (
-                <p className="p-4 text-center text-xs text-slate-500">
-                  No questions match these filters.
-                </p>
-              ) : (
-                matchingPool.map((q) => {
-                  const picked = manualSelection.has(q.id);
-                  return (
-                    <div
-                      key={q.id}
-                      onClick={() => useManualPick && toggleManualId(q.id)}
-                      className={`flex items-start gap-2.5 p-2.5 text-xs ${
-                        useManualPick
-                          ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                          : ""
-                      }`}
-                    >
-                      {useManualPick && (
-                        <div className="pt-0.5">
-                          {picked ? (
-                            <CheckSquare className="h-4 w-4 text-indigo-600" />
-                          ) : (
-                            <Square className="h-4 w-4 text-slate-400" />
-                          )}
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-semibold">
-                          {getQuestionTitle(q)}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-500">
-                          <span className="font-mono">{q.id}</span>
-                          <span>• {q.topic}</span>
-                          <span>• {q.difficulty}</span>
+              <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {matchingPool.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-slate-500">
+                    No questions match these filters.
+                  </p>
+                ) : (
+                  matchingPool.map((q) => {
+                    const picked = manualSelection.has(q.id);
+                    return (
+                      <div
+                        key={q.id}
+                        onClick={() => useManualPick && toggleManualId(q.id)}
+                        className={`flex items-start gap-2.5 p-3 text-xs ${
+                          useManualPick
+                            ? "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                            : ""
+                        }`}
+                      >
+                        {useManualPick && (
+                          <div className="pt-0.5">
+                            {picked ? (
+                              <CheckSquare className="h-4 w-4 text-[#1557C0]" />
+                            ) : (
+                              <Square className="h-4 w-4 text-slate-400" />
+                            )}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-[#0A224E] dark:text-white">
+                            {getQuestionTitle(q)}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-500">
+                            <span>{q.topic}</span>
+                            <span>• {q.difficulty}</span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+                    );
+                  })
+                )}
+              </div>
 
-            <button
-              type="button"
-              disabled={
-                creating ||
-                matchingPool.length === 0 ||
-                (useManualPick && manualSelection.size === 0)
-              }
-              onClick={handleStartMock}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {creating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Starting CBT Exam...
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  Start {activeRole} Mock ({effectiveCount} Qs)
-                </>
-              )}
-            </button>
+              <button
+                type="button"
+                disabled={
+                  creating ||
+                  matchingPool.length === 0 ||
+                  (useManualPick && manualSelection.size === 0)
+                }
+                onClick={handleStartCustomMock}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1557C0] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#10469E] disabled:opacity-50"
+              >
+                {creating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Starting Exam...
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4" />
+                    Start Mock ({effectiveCount} Qs)
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <ImportQuestionsModal
         open={importOpen}
@@ -381,5 +667,20 @@ export default function CreateMockPage() {
         onImported={refreshBootstrap}
       />
     </div>
+  );
+}
+
+export default function CreateMockPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center gap-2 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin text-[#1557C0]" />
+          Loading...
+        </div>
+      }
+    >
+      <CreateMockContent />
+    </Suspense>
   );
 }

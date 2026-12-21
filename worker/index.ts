@@ -495,6 +495,7 @@ app.post("/api/mocks", async (c) => {
       mode: "create" | "remix_retry" | "daily";
       source?: string;
       mockLevel?: MockLevel;
+      difficulties?: Array<"Easy" | "Medium" | "Hard">;
       topicIds?: string[];
       questionIds?: string[];
       questionCount?: number;
@@ -505,7 +506,48 @@ app.post("/api/mocks", async (c) => {
     const role: JobRole =
       body.role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper";
     const mode = body.mode || "create";
-    const mockLevel: MockLevel = body.mockLevel || "Mixed";
+
+    const validDiffs = Array.from(
+      new Set(
+        (body.difficulties || []).filter(
+          (d): d is "Easy" | "Medium" | "Hard" =>
+            d === "Easy" || d === "Medium" || d === "Hard"
+        )
+      )
+    );
+
+    const mockLevel: MockLevel =
+      validDiffs.length === 1
+        ? validDiffs[0]
+        : validDiffs.length === 2
+          ? validDiffs.includes("Easy") && validDiffs.includes("Medium")
+            ? "Easy–Medium"
+            : validDiffs.includes("Medium") && validDiffs.includes("Hard")
+              ? "Medium–Hard"
+              : "Custom Range"
+          : validDiffs.length === 3
+            ? "Mixed"
+            : body.mockLevel || "Mixed";
+
+    const matchesDifficulty = (diff: string): boolean => {
+      if (validDiffs.length > 0) {
+        return validDiffs.includes(diff as "Easy" | "Medium" | "Hard");
+      }
+      if (
+        mockLevel === "Easy" ||
+        mockLevel === "Medium" ||
+        mockLevel === "Hard"
+      ) {
+        return diff === mockLevel;
+      }
+      if (mockLevel === "Easy–Medium") {
+        return diff === "Easy" || diff === "Medium";
+      }
+      if (mockLevel === "Medium–Hard") {
+        return diff === "Medium" || diff === "Hard";
+      }
+      return true;
+    };
 
     const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
     const roleQuestions = allQuestions.filter((q) =>
@@ -520,7 +562,7 @@ app.post("/api/mocks", async (c) => {
       if (dated.length === 0) {
         return c.json(
           {
-            error: `No Daily Mock questions published by admin yet for ${role}.`,
+            error: `No Daily Mock questions published yet for ${role}.`,
           },
           { status: 400 }
         );
@@ -531,17 +573,25 @@ app.post("/api/mocks", async (c) => {
       selected = dated.filter((q) => q.dailyDate === dailyDateUsed);
     } else if (body.questionIds && body.questionIds.length > 0) {
       const idSet = new Set(body.questionIds);
-      selected = allQuestions.filter((q) => idSet.has(q.id));
+      const filteredPool = allQuestions.filter(
+        (q) => idSet.has(q.id) && matchesDifficulty(q.difficulty)
+      );
+      const limit =
+        typeof body.questionCount === "number" && body.questionCount > 0
+          ? Math.min(40, body.questionCount)
+          : filteredPool.length;
+      selected = filteredPool
+        .sort(
+          (a, b) =>
+            (a.lastScore ?? a.avgScore) - (b.lastScore ?? b.avgScore)
+        )
+        .slice(0, limit);
     } else {
-      let pool = [...roleQuestions];
+      let pool = roleQuestions.filter((q) => matchesDifficulty(q.difficulty));
       if (body.topicIds && body.topicIds.length > 0) {
         const tSet = new Set(body.topicIds);
         const matches = pool.filter((q) => tSet.has(q.topicId));
         if (matches.length > 0) pool = matches;
-      }
-      if (mockLevel !== "Mixed") {
-        const lvlMatches = pool.filter((q) => q.difficulty === mockLevel);
-        if (lvlMatches.length > 0) pool = lvlMatches;
       }
       const count = Math.max(1, Math.min(40, Number(body.questionCount) || 5));
       selected = pool
@@ -559,7 +609,7 @@ app.post("/api/mocks", async (c) => {
       return c.json(
         {
           error:
-            "No matching questions found for this role/topic filter. Ask admin to add questions or broaden your selection.",
+            "No matching questions found for this difficulty range or topic filter. Widen your range or ask admin to add questions.",
         },
         { status: 400 }
       );

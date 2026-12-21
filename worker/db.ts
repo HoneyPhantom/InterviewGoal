@@ -133,21 +133,44 @@ export async function ensureInitialized(
       .run();
   }
 
-  // Seed starter questions if questions table is empty
+  // Seed all local starter questions into D1 (backfilling any missing IDs safely)
   const qCount = await db
     .prepare("SELECT COUNT(*) as cnt FROM questions")
     .first<{ cnt: number }>();
 
-  if (!qCount || qCount.cnt === 0) {
+  if (!qCount || qCount.cnt < starterQuestions.length) {
+    const existingRes = await db
+      .prepare("SELECT id FROM questions")
+      .all<{ id: string }>();
+    const existingIds = new Set(
+      (existingRes.results || []).map((r) => String(r.id))
+    );
+    const hasDailyAlready =
+      (
+        await db
+          .prepare(
+            "SELECT COUNT(*) as cnt FROM questions WHERE daily_date IS NOT NULL"
+          )
+          .first<{ cnt: number }>()
+      )?.cnt ?? 0;
+
     const todayDate = now.slice(0, 10);
-    const inserts = starterQuestions.map((sq) => {
+    const missing = starterQuestions.filter((sq) => !existingIds.has(sq.id));
+
+    const inserts = missing.map((sq) => {
       const meta = resolveTopicMetadata({
         topicId: sq.topicId,
         topic: sq.topic,
       });
       const roles = Array.isArray(sq.roles) ? sq.roles : [];
       const forSwe =
-        roles.length > 0 ? (roles.includes("SDE/SWE") ? 1 : 0) : meta.forSwe ? 1 : 0;
+        roles.length > 0
+          ? roles.includes("SDE/SWE")
+            ? 1
+            : 0
+          : meta.forSwe
+            ? 1
+            : 0;
       const forQuant =
         roles.length > 0
           ? roles.includes("QuantDeveloper")
@@ -156,13 +179,16 @@ export async function ensureInitialized(
           : meta.forQuant
             ? 1
             : 0;
+      const isInitialDaily =
+        hasDailyAlready === 0 &&
+        Boolean((sq as { initialDaily?: boolean }).initialDaily);
 
       return db
         .prepare(
           `INSERT OR IGNORE INTO questions (
             id, topic_id, topic, subtopic, difficulty, for_swe, for_quant,
             question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Starter Bank', ?, 'admin', ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Local Question Bank', ?, 'admin', ?)`
         )
         .bind(
           sq.id,
@@ -175,12 +201,13 @@ export async function ensureInitialized(
           sq.question,
           sq.idealAnswer,
           JSON.stringify(sq.keyPoints),
-          todayDate,
+          isInitialDaily ? todayDate : null,
           now
         );
     });
-    if (inserts.length > 0) {
-      await db.batch(inserts);
+
+    for (let i = 0; i < inserts.length; i += 25) {
+      await db.batch(inserts.slice(i, i + 25));
     }
   }
 

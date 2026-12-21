@@ -40,15 +40,16 @@ import {
   ZAxis,
 } from "recharts";
 import { useApp } from "@/components/AppContext";
+import { ImprovementGuide } from "@/components/ImprovementGuide";
 import { MockProgressionChart } from "@/components/MockProgressionChart";
 import { computeDashboardAnalytics } from "@/lib/analytics";
 import type { MockTest } from "@/types/domain";
 
 const QUADRANT_COLORS: Record<string, string> = {
-  fast_and_strong: "#10b981",
-  overtime_and_strong: "#0ea5e9",
-  rushed_and_weak: "#f59e0b",
-  overtime_and_weak: "#ef4444",
+  fast_and_strong: "#0CA84B",
+  overtime_and_strong: "#1557C0",
+  rushed_and_weak: "#FB8C59",
+  overtime_and_weak: "#F2541B",
 };
 
 export default function DashboardPage() {
@@ -76,7 +77,7 @@ export default function DashboardPage() {
           title: label,
           topicIds,
           questionCount: Math.min(8, Math.max(3, topicIds.length * 2)),
-          mockLevel: "Mixed",
+          difficulties: ["Easy", "Medium", "Hard"],
         }),
       });
       const data = (await res.json()) as { mock?: MockTest; error?: string };
@@ -106,56 +107,56 @@ export default function DashboardPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
-          <h2 className="text-lg font-bold tracking-tight">
-            {activeRole} ExamGoal Readiness &amp; Error Diagnostics
+          <h2 className="text-xl font-extrabold tracking-tight text-[#0A224E] dark:text-white">
+            {activeRole} Performance Overview
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Role-scoped strengths, root-cause error breakdown, roadmap radar,
-            and mock-to-mock score deltas.
+          <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+            {summary.totalQuestionsBank} bank questions •{" "}
+            {summary.evaluatedMocks} completed mocks
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link
-            href="/daily"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+            href="/create?mode=daily"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#F2541B]/30 bg-[#FFF5F0] px-4 py-2 text-xs font-bold text-[#F2541B] hover:bg-[#F2541B]/15 dark:bg-[#F2541B]/20 dark:text-orange-300"
           >
-            <CalendarClock className="h-3.5 w-3.5" />
+            <CalendarClock className="h-4 w-4" />
             Daily Mock
           </Link>
           <Link
             href="/create"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#10469E]"
           >
-            <PlusCircle className="h-3.5 w-3.5" />
+            <PlusCircle className="h-4 w-4" />
             Create Mock
           </Link>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+        <div className="rounded-xl border border-[#F2541B]/40 bg-[#FFF5F0] px-4 py-3 text-sm font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
           {error}
         </div>
       )}
 
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Average Mock Score</span>
-            <Award className="h-4 w-4 text-indigo-500" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Average Score</span>
+            <Award className="h-4 w-4 text-[#1557C0]" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold tabular-nums">
+            <span className="text-3xl font-extrabold text-[#0A224E] tabular-nums dark:text-white">
               {summary.avgScore}
-              <span className="text-sm font-normal text-slate-400">/100</span>
+              <span className="text-sm font-medium text-slate-400">/100</span>
             </span>
             {summary.latestScoreDelta !== null && (
               <span
-                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                className={`rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
                   summary.latestScoreDelta >= 0
-                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    : "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                    ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                    : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
                 }`}
               >
                 {summary.latestScoreDelta >= 0 ? "+" : ""}
@@ -163,105 +164,108 @@ export default function DashboardPage() {
               </span>
             )}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Across {summary.evaluatedMocks} graded {activeRole} mock(s)
+          <div className="mt-1 text-xs text-slate-500">
+            {summary.evaluatedMocks} graded mock(s)
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Accuracy (&gt; 6/10 Pass Rate)</span>
-            <Target className="h-4 w-4 text-emerald-500" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Accuracy (&gt; 60%)</span>
+            <Target className="h-4 w-4 text-[#0CA84B]" />
           </div>
-          <div className="mt-2 text-3xl font-extrabold text-emerald-600 tabular-nums dark:text-emerald-400">
+          <div className="mt-2 text-3xl font-extrabold text-[#0CA84B] tabular-nums">
             {summary.avgAccuracy}%
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {summary.totalAttempts} total {activeRole} attempt(s)
+          <div className="mt-1 text-xs text-slate-500">
+            {summary.totalAttempts} question attempt(s)
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Mistake Vault Queue</span>
-            <BookX className="h-4 w-4 text-rose-500" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Weak Queue</span>
+            <BookX className="h-4 w-4 text-[#F2541B]" />
           </div>
-          <div className="mt-2 text-3xl font-extrabold text-rose-600 tabular-nums dark:text-rose-400">
+          <div className="mt-2 text-3xl font-extrabold text-[#F2541B] tabular-nums">
             {summary.weakQuestionsCount}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Score &lt;= 6/10 or flagged ({summary.totalQuestionsBank} in bank)
+          <div className="mt-1 text-xs text-slate-500">
+            Score &le; 60 or flagged
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Practice Streak</span>
-            <Flame className="h-4 w-4 text-amber-500" />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Streak</span>
+            <Flame className="h-4 w-4 text-[#F2541B]" />
           </div>
-          <div className="mt-2 text-3xl font-extrabold text-amber-600 tabular-nums dark:text-amber-400">
+          <div className="mt-2 text-3xl font-extrabold text-[#0A224E] tabular-nums dark:text-white">
             {summary.currentStreakDays}{" "}
-            <span className="text-sm font-normal text-slate-400">day(s)</span>
+            <span className="text-sm font-medium text-slate-400">day(s)</span>
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {summary.totalMocks} total {activeRole} session(s)
+          <div className="mt-1 text-xs text-slate-500">
+            {summary.totalMocks} total mock(s)
           </div>
         </div>
       </div>
 
       {!hasEvaluated && (
-        <div className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/40 p-6 text-center dark:border-indigo-800 dark:bg-indigo-950/20">
-          <Activity className="mx-auto h-7 w-7 text-indigo-600 dark:text-indigo-400" />
-          <h3 className="mt-2 text-sm font-bold">
-            No Graded {activeRole} Mocks Yet
+        <div className="rounded-2xl border border-dashed border-[#1557C0]/40 bg-[#EEF4FF]/60 p-7 text-center dark:bg-[#1557C0]/10">
+          <Activity className="mx-auto h-7 w-7 text-[#1557C0]" />
+          <h3 className="mt-2 text-base font-bold text-[#0A224E] dark:text-white">
+            Take Your First {activeRole} Mock
           </h3>
-          <p className="mx-auto mt-1 max-w-lg text-xs text-slate-600 dark:text-slate-400">
-            Take today&apos;s Daily Mock, pick a leaf topic from the Roadmap Tree,
-            or assemble a custom mock. Once graded, all 8 ExamGoal charts
-            populate automatically.
+          <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-400">
+            Once you complete and grade a mock, all charts and weak-area tools
+            populate here automatically.
           </p>
-          <div className="mt-3 flex justify-center gap-2">
+          <div className="mt-4 flex justify-center gap-3">
             <Link
               href="/roadmap"
-              className="rounded-lg border border-indigo-300 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+              className="rounded-xl border border-[#1557C0]/30 bg-white px-4 py-2 text-xs font-bold text-[#1557C0] hover:bg-slate-50 dark:bg-slate-900 dark:text-sky-300"
             >
-              Explore Roadmap Tree
+              Browse Topic Roadmap
             </Link>
             <Link
               href="/create"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              className="rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E]"
             >
-              Start a Mock
+              Create Mock
             </Link>
           </div>
         </div>
       )}
 
       {/* Strengths vs Priority Improvement Areas */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-5 dark:border-emerald-900/50 dark:bg-emerald-950/10">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[#0CA84B]/30 bg-white p-5 shadow-2xs dark:bg-slate-900">
           <div className="mb-3 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-sm font-bold">Top Strengths (&gt; 60/100)</h3>
+            <CheckCircle2 className="h-4 w-4 text-[#0CA84B]" />
+            <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+              Top Strengths
+            </h3>
           </div>
           {analytics.strongestTopics.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              Complete graded mocks to reveal your strongest roadmap topics.
+            <p className="text-sm text-slate-500">
+              No topic above 60/100 yet.
             </p>
           ) : (
             <div className="space-y-2">
               {analytics.strongestTopics.map((s) => (
                 <div
                   key={s.topicId}
-                  className="flex items-center justify-between rounded-lg border border-emerald-200/70 bg-white px-3 py-2 text-xs dark:border-emerald-900/50 dark:bg-slate-900"
+                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-950"
                 >
                   <div>
-                    <div className="font-semibold">{s.topic}</div>
-                    <div className="text-[10px] text-slate-500">
-                      {s.attempts} question(s) attempted
+                    <div className="font-semibold text-[#0A224E] dark:text-white">
+                      {s.topic}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {s.attempts} attempt(s)
                     </div>
                   </div>
-                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-mono font-bold text-emerald-800 tabular-nums dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <span className="rounded-full bg-[#ECFDF3] px-3 py-0.5 font-mono text-xs font-bold text-[#0CA84B] tabular-nums dark:bg-[#0CA84B]/20 dark:text-emerald-300">
                     {s.avgScore}/100
                   </span>
                 </div>
@@ -270,12 +274,12 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="rounded-xl border border-rose-200 bg-rose-50/30 p-5 dark:border-rose-900/50 dark:bg-rose-950/10">
+        <div className="rounded-2xl border border-[#F2541B]/30 bg-white p-5 shadow-2xs dark:bg-slate-900">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
-              <h3 className="text-sm font-bold">
-                Places for Improvement (Priority Focus)
+              <AlertTriangle className="h-4 w-4 text-[#F2541B]" />
+              <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+                Priority Improvement Areas
               </h3>
             </div>
             {analytics.weakestTopics.length > 0 && (
@@ -286,36 +290,38 @@ export default function DashboardPage() {
                   setRemixingWeakest(true);
                   await handleLaunchTopicRemix(
                     analytics.weakestTopics,
-                    `${activeRole} Weakest Topics Drill`
+                    `${activeRole} Weakest Topics`
                   );
                   setRemixingWeakest(false);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#F2541B] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#D94612] disabled:opacity-50"
               >
-                <Sparkles className="h-3 w-3" />
-                {remixingWeakest ? "Starting..." : "Remix All Weak"}
+                <Sparkles className="h-3.5 w-3.5" />
+                {remixingWeakest ? "Starting..." : "Drill All Weak"}
               </button>
             )}
           </div>
           {analytics.improvementAreas.length === 0 ? (
-            <p className="text-xs text-slate-500">
-              No weak topics (&lt;= 65/100) detected yet for {activeRole}.
+            <p className="text-sm text-slate-500">
+              No weak topics (&le; 65/100) right now.
             </p>
           ) : (
             <div className="space-y-2">
               {analytics.improvementAreas.map((w) => (
                 <div
                   key={w.topicId}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-rose-200/70 bg-white px-3 py-2 text-xs dark:border-rose-900/50 dark:bg-slate-900"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-950"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-semibold">{w.topic}</div>
-                    <div className="text-[10px] text-rose-600 dark:text-rose-400">
-                      Top Error: {w.topMistake} • {w.attempts} attempted
+                    <div className="truncate font-semibold text-[#0A224E] dark:text-white">
+                      {w.topic}
+                    </div>
+                    <div className="text-xs text-[#F2541B]">
+                      Top Error: {w.topMistake} • {w.attempts} attempt(s)
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="rounded-full bg-rose-100 px-2 py-0.5 font-mono font-bold text-rose-800 tabular-nums dark:bg-rose-950/60 dark:text-rose-300">
+                    <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 font-mono text-xs font-bold text-[#F2541B] tabular-nums dark:bg-[#F2541B]/20 dark:text-orange-300">
                       {w.avgScore}/100
                     </span>
                     <button
@@ -329,7 +335,7 @@ export default function DashboardPage() {
                         );
                         setRemixingTopicId(null);
                       }}
-                      className="rounded-md bg-indigo-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-indigo-700"
+                      className="rounded-lg bg-[#1557C0] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#10469E]"
                     >
                       Drill
                     </button>
@@ -344,20 +350,16 @@ export default function DashboardPage() {
       {/* Mock-to-Mock Stats Progression & Delta */}
       <MockProgressionChart data={analytics.mockProgression} />
 
-      {/* ExamGoal Error, Strength & Proficiency Grid */}
+      {/* ExamGoal Diagnostic Charts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* 1. Roadmap Pillar Proficiency Radar */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-2 flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-bold">
-              {activeRole} Pillar Proficiency Radar (0–100)
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-3 flex items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-[#1557C0]" />
+            <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+              Topic Pillar Radar
             </h3>
           </div>
-          <p className="mb-3 text-xs text-slate-500">
-            Visualizes strong vs underdeveloped roadmap pillars across your
-            attempts
-          </p>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={analytics.branchRadar}>
@@ -367,9 +369,9 @@ export default function DashboardPage() {
                 <Radar
                   name="Avg Score"
                   dataKey="avgScore"
-                  stroke="#6366f1"
-                  fill="#6366f1"
-                  fillOpacity={0.35}
+                  stroke="#1557C0"
+                  fill="#1557C0"
+                  fillOpacity={0.28}
                 />
                 <Tooltip formatter={(v: unknown) => [`${v}/100`, "Avg Score"]} />
               </RadarChart>
@@ -377,34 +379,30 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 2. Difficulty Mastery Matrix (Easy vs Medium vs Hard) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">
-            Difficulty Mastery Matrix (Easy / Medium / Hard)
+        {/* 2. Difficulty Mastery Matrix */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Difficulty Mastery (Easy / Medium / Hard)
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Compares Average Score (0–100) and Pass Rate (&gt; 6/10) across
-            difficulty tiers
-          </p>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={analytics.difficultyBreakdown}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                <XAxis dataKey="difficulty" tick={{ fontSize: 11 }} />
+                <XAxis dataKey="difficulty" tick={{ fontSize: 12 }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                 <ReferenceLine y={60} stroke="#64748b" strokeDasharray="4 4" />
                 <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar
                   dataKey="avgScore"
-                  name="Avg Score (0–100)"
-                  fill="#6366f1"
+                  name="Avg Score"
+                  fill="#1557C0"
                   radius={[4, 4, 0, 0]}
                 />
                 <Bar
                   dataKey="passRate"
                   name="Pass Rate %"
-                  fill="#10b981"
+                  fill="#0CA84B"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
@@ -413,15 +411,14 @@ export default function DashboardPage() {
         </div>
 
         {/* 3. Error Root-Cause Pareto */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">Error Root-Cause Pareto Chart</h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Identifies the 20% of mistake types causing 80% of lost marks
-          </p>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Error Root-Cause Pareto
+          </h3>
           <div className="h-64 w-full">
             {analytics.mistakePareto.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                No mistake tags recorded yet.
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                No mistakes recorded yet.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -441,12 +438,12 @@ export default function DashboardPage() {
                     tick={{ fontSize: 11 }}
                   />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Bar
                     yAxisId="left"
                     dataKey="count"
                     name="Errors"
-                    fill="#ef4444"
+                    fill="#F2541B"
                     radius={[4, 4, 0, 0]}
                   />
                   <Line
@@ -454,7 +451,7 @@ export default function DashboardPage() {
                     type="monotone"
                     dataKey="cumulativePct"
                     name="Cumulative %"
-                    stroke="#6366f1"
+                    stroke="#1557C0"
                     strokeWidth={2}
                   />
                 </ComposedChart>
@@ -463,18 +460,14 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 4. Error Categories Across Mocks (Stacked Trend) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">
-            Error Categories Over Time (Mock by Mock)
+        {/* 4. Error Categories Over Time */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Error Trend Across Mocks
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Track whether Conceptual Gaps or Time Pressure shrink over successive
-            mocks
-          </p>
           <div className="h-64 w-full">
             {analytics.mistakeTrend.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
                 No mock error trend yet.
               </div>
             ) : (
@@ -484,22 +477,22 @@ export default function DashboardPage() {
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Bar
                     dataKey="Conceptual Gap"
                     stackId="err"
-                    fill="#ef4444"
+                    fill="#F2541B"
                   />
                   <Bar
                     dataKey="Missed Edge Cases"
                     stackId="err"
-                    fill="#f59e0b"
+                    fill="#FB8C59"
                   />
-                  <Bar dataKey="Time Pressure" stackId="err" fill="#8b5cf6" />
+                  <Bar dataKey="Time Pressure" stackId="err" fill="#1557C0" />
                   <Bar
                     dataKey="Unclear Structure"
                     stackId="err"
-                    fill="#0ea5e9"
+                    fill="#0A224E"
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -508,15 +501,14 @@ export default function DashboardPage() {
         </div>
 
         {/* 5. Topic Mastery Bar Chart */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">Topic Mastery Breakdown (0–100)</h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Green &gt; 60 mastery • Red indicates bottom 30% or &lt;= 60
-          </p>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Topic Mastery Breakdown
+          </h3>
           <div className="h-64 w-full">
             {analytics.topicMastery.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                Complete a mock to see topic mastery scores.
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                Complete a mock to see topic mastery.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -538,8 +530,8 @@ export default function DashboardPage() {
                         key={entry.topicId}
                         fill={
                           entry.isBottom30 || entry.avgScore <= 60
-                            ? "#ef4444"
-                            : "#10b981"
+                            ? "#F2541B"
+                            : "#0CA84B"
                         }
                       />
                     ))}
@@ -550,17 +542,14 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 6. Mode Comparison (Create vs Remix vs Daily) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">
-            Create vs. Daily vs. Remix Trend (0–100)
+        {/* 6. Mode Comparison */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Custom vs. Daily vs. Remix Trend
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Compares custom mocks, admin daily mocks, and weakness drills
-          </p>
           <div className="h-64 w-full">
             {analytics.performanceTrend.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
                 No trend data yet.
               </div>
             ) : (
@@ -571,12 +560,12 @@ export default function DashboardPage() {
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                   <ReferenceLine y={60} stroke="#64748b" strokeDasharray="4 4" />
                   <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Line
                     type="monotone"
                     dataKey="createScore"
                     name="Custom Mock"
-                    stroke="#6366f1"
+                    stroke="#1557C0"
                     strokeWidth={2}
                     connectNulls
                   />
@@ -584,7 +573,7 @@ export default function DashboardPage() {
                     type="monotone"
                     dataKey="dailyScore"
                     name="Daily Mock"
-                    stroke="#f59e0b"
+                    stroke="#F2541B"
                     strokeWidth={2}
                     connectNulls
                   />
@@ -592,7 +581,7 @@ export default function DashboardPage() {
                     type="monotone"
                     dataKey="remixScore"
                     name="Remix Drill"
-                    stroke="#10b981"
+                    stroke="#0CA84B"
                     strokeWidth={2}
                     connectNulls
                   />
@@ -605,17 +594,14 @@ export default function DashboardPage() {
 
       {/* Time vs Score Scatter + Heatmap */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-sm font-bold">
-            Speed vs. Accuracy Quadrant Scatter (0–100)
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="mb-3 text-base font-bold text-[#0A224E] dark:text-white">
+            Speed vs. Accuracy Quadrant
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Spots rushing (&lt;=100% target, &lt;=60 score) vs. overthinking
-          </p>
           <div className="h-64 w-full">
             {analytics.timeVsScore.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                No question timing data yet.
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                No timing data yet.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -635,7 +621,7 @@ export default function DashboardPage() {
                     domain={[0, 100]}
                     tick={{ fontSize: 11 }}
                   />
-                  <ZAxis range={[70, 70]} />
+                  <ZAxis range={[75, 75]} />
                   <ReferenceLine x={100} stroke="#64748b" strokeDasharray="4 4" />
                   <ReferenceLine y={60} stroke="#64748b" strokeDasharray="4 4" />
                   <Tooltip
@@ -648,7 +634,7 @@ export default function DashboardPage() {
                     {analytics.timeVsScore.map((item, idx) => (
                       <Cell
                         key={`${item.questionTitle}_${idx}`}
-                        fill={QUADRANT_COLORS[item.quadrant] || "#6366f1"}
+                        fill={QUADRANT_COLORS[item.quadrant] || "#1557C0"}
                       />
                     ))}
                   </Scatter>
@@ -658,22 +644,17 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold">
-                Daily Practice Heatmap (16 Weeks)
-              </h3>
-              <p className="text-xs text-slate-500">
-                {activeRole} questions practiced per day
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+            <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+              Practice Heatmap (16 Weeks)
+            </h3>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
               <span>Less</span>
               <span className="h-3 w-3 rounded-xs bg-slate-200 dark:bg-slate-800" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-200 dark:bg-emerald-900" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-400 dark:bg-emerald-700" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
+              <span className="h-3 w-3 rounded-xs bg-[#0CA84B]/30" />
+              <span className="h-3 w-3 rounded-xs bg-[#0CA84B]/65" />
+              <span className="h-3 w-3 rounded-xs bg-[#0CA84B]" />
               <span>More</span>
             </div>
           </div>
@@ -687,10 +668,10 @@ export default function DashboardPage() {
                       day.count === 0
                         ? "bg-slate-200/80 dark:bg-slate-800"
                         : day.count <= 3
-                          ? "bg-emerald-200 dark:bg-emerald-900"
+                          ? "bg-[#0CA84B]/35"
                           : day.count <= 7
-                            ? "bg-emerald-400 dark:bg-emerald-700"
-                            : "bg-emerald-600 dark:bg-emerald-500";
+                            ? "bg-[#0CA84B]/70"
+                            : "bg-[#0CA84B]";
                     return (
                       <div
                         key={day.date}
@@ -699,7 +680,7 @@ export default function DashboardPage() {
                             ? ` • Avg Score ${day.avgScore}/100`
                             : ""
                         }`}
-                        className={`h-4 w-4 rounded-xs transition hover:ring-2 hover:ring-indigo-500 ${color}`}
+                        className={`h-4 w-4 rounded-xs transition hover:ring-2 hover:ring-[#1557C0] ${color}`}
                       />
                     );
                   })}
@@ -709,6 +690,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Actionable Self-Improvement Guide */}
+      <ImprovementGuide variant="dashboard" />
     </div>
   );
 }

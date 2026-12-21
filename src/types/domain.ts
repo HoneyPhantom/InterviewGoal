@@ -2,7 +2,12 @@ export type JobRole = "SDE/SWE" | "QuantDeveloper";
 
 export type DifficultyLevel = "Easy" | "Medium" | "Hard";
 
-export type MockLevel = DifficultyLevel | "Mixed";
+export type MockLevel =
+  | DifficultyLevel
+  | "Easy–Medium"
+  | "Medium–Hard"
+  | "Custom Range"
+  | "Mixed";
 
 export type PaletteState =
   | "not_visited"
@@ -56,6 +61,7 @@ export interface BaseQuestion {
   keyPoints: string[];
   roles?: JobRole[];
   dailyDate?: string | null;
+  initialDaily?: boolean;
 }
 
 export interface QuestionRecord {

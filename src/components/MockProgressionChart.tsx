@@ -18,8 +18,8 @@ import type { MockProgressionPoint } from "@/lib/analytics";
 
 export function MockProgressionChart({
   data,
-  title = "Mock-to-Mock Stats Change",
-  subtitle = "Tracks Overall Score (0–100), Accuracy %, and Score Delta (+Δ / -Δ vs previous mock)",
+  title = "Mock-to-Mock Progression",
+  subtitle = "Score (0–100), Accuracy %, and change (+Δ / -Δ)",
 }: {
   data: MockProgressionPoint[];
   title?: string;
@@ -33,28 +33,30 @@ export function MockProgressionChart({
       : null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-bold">{title}</h3>
+          <h3 className="text-base font-bold text-[#0A224E] dark:text-white">
+            {title}
+          </h3>
           <p className="text-xs text-slate-500">{subtitle}</p>
         </div>
 
         {latest && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-950">
-              <span className="text-slate-500">Latest Score: </span>
-              <strong className="font-mono tabular-nums">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-950">
+              <span className="text-slate-500">Latest: </span>
+              <strong className="font-mono text-[#0A224E] tabular-nums dark:text-white">
                 {latest.overallScore}/100
               </strong>
             </div>
 
             {data.length > 1 && (
               <div
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono font-semibold tabular-nums ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-mono font-bold tabular-nums ${
                   latest.scoreDelta >= 0
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                    : "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                    ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                    : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
                 }`}
               >
                 {latest.scoreDelta >= 0 ? (
@@ -62,20 +64,20 @@ export function MockProgressionChart({
                 ) : (
                   <TrendingDown className="h-3.5 w-3.5" />
                 )}
-                Last Δ: {latest.scoreDelta >= 0 ? "+" : ""}
+                {latest.scoreDelta >= 0 ? "+" : ""}
                 {latest.scoreDelta} pts
               </div>
             )}
 
             {netGain !== null && (
               <div
-                className={`rounded-lg px-2.5 py-1 font-mono font-semibold tabular-nums ${
+                className={`rounded-lg px-3 py-1.5 font-mono font-bold tabular-nums ${
                   netGain >= 0
-                    ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300"
-                    : "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                    ? "bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
+                    : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
                 }`}
               >
-                Net Change (#1→#{data.length}): {netGain >= 0 ? "+" : ""}
+                Net: {netGain >= 0 ? "+" : ""}
                 {netGain} pts
               </div>
             )}
@@ -85,9 +87,8 @@ export function MockProgressionChart({
 
       <div className="h-72 w-full">
         {data.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-400">
-            Complete and grade at least 1 mock test to visualize your stats
-            progression.
+          <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            Finish a mock test to track score progression.
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
@@ -120,28 +121,28 @@ export function MockProgressionChart({
                   if (!active || !payload || payload.length === 0) return null;
                   const pt = payload[0].payload as MockProgressionPoint;
                   return (
-                    <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-900">
-                      <div className="font-bold">{pt.fullTitle}</div>
-                      <div className="mb-1.5 text-[10px] text-slate-500">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                      <div className="font-bold text-[#0A224E] dark:text-white">
+                        {pt.fullTitle}
+                      </div>
+                      <div className="mb-1.5 text-[11px] text-slate-500">
                         {pt.date} • {pt.attemptedCount}/{pt.totalQuestions}{" "}
                         attempted
                       </div>
                       <div className="space-y-0.5 font-mono tabular-nums">
                         <div>
                           Score:{" "}
-                          <strong className="text-indigo-600 dark:text-indigo-400">
+                          <strong className="text-[#1557C0] dark:text-sky-300">
                             {pt.overallScore}/100
                           </strong>{" "}
                           ({pt.scoreDelta >= 0 ? "+" : ""}
-                          {pt.scoreDelta} vs prev)
+                          {pt.scoreDelta})
                         </div>
                         <div>
                           Accuracy:{" "}
-                          <strong className="text-emerald-600 dark:text-emerald-400">
+                          <strong className="text-[#0CA84B] dark:text-emerald-300">
                             {pt.accuracyPercent}%
-                          </strong>{" "}
-                          ({pt.accuracyDelta >= 0 ? "+" : ""}
-                          {pt.accuracyDelta}%)
+                          </strong>
                         </div>
                         <div>Avg Time/Q: {pt.avgTimePerQuestionSec}s</div>
                       </div>
@@ -149,11 +150,11 @@ export function MockProgressionChart({
                   );
                 }}
               />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
               <Bar
                 yAxisId="delta"
                 dataKey="scoreDelta"
-                name="Score Change (Δ vs Prev)"
+                name="Score Δ"
                 barSize={24}
                 radius={[4, 4, 0, 0]}
               >
@@ -162,8 +163,8 @@ export function MockProgressionChart({
                     key={entry.mockId}
                     fill={
                       entry.scoreDelta >= 0
-                        ? "rgba(16, 185, 129, 0.35)"
-                        : "rgba(239, 68, 68, 0.35)"
+                        ? "rgba(12, 168, 75, 0.35)"
+                        : "rgba(242, 84, 27, 0.35)"
                     }
                   />
                 ))}
@@ -172,8 +173,8 @@ export function MockProgressionChart({
                 yAxisId="score"
                 type="monotone"
                 dataKey="overallScore"
-                name="Overall Score (0–100)"
-                stroke="#6366f1"
+                name="Overall Score"
+                stroke="#1557C0"
                 strokeWidth={2.5}
                 dot={{ r: 4 }}
               />
@@ -182,7 +183,7 @@ export function MockProgressionChart({
                 type="monotone"
                 dataKey="accuracyPercent"
                 name="Accuracy %"
-                stroke="#10b981"
+                stroke="#0CA84B"
                 strokeWidth={2}
                 strokeDasharray="4 4"
                 dot={{ r: 3 }}

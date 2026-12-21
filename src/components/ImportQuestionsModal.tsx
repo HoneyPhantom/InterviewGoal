@@ -158,14 +158,13 @@ export function ImportQuestionsModal({
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <FileJson className="h-5 w-5 text-indigo-600" />
+            <FileJson className="h-5 w-5 text-[#1557C0]" />
             <div>
-              <h3 className="text-sm font-bold">
-                Admin: Add Questions to Shared D1 Bank
+              <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
+                Admin: Add Questions
               </h3>
-              <p className="text-[11px] text-slate-500">
-                Shared leaf topics automatically sync to both{" "}
-                <strong>SDE/SWE</strong> and <strong>QuantDeveloper</strong>.
+              <p className="text-xs text-slate-500">
+                Shared topics sync to both SDE/SWE and QuantDeveloper.
               </p>
             </div>
           </div>
@@ -180,12 +179,12 @@ export function ImportQuestionsModal({
 
         <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
           {/* Canonical Topic Picker Helper */}
-          <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-            <div className="mb-1.5 flex items-center justify-between font-semibold text-indigo-800 dark:text-indigo-300">
-              <span>Canonical Leaf Topic Helper (Auto-Shared Role Mapping)</span>
+          <div className="rounded-xl border border-[#1557C0]/25 bg-[#EEF4FF]/60 p-3.5 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/10">
+            <div className="mb-2 flex items-center justify-between font-bold text-[#1557C0] dark:text-sky-300">
+              <span>Topic Template</span>
               {helperLeaf && (
-                <span className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-slate-900 dark:text-indigo-300">
-                  <Share2 className="h-2.5 w-2.5" />
+                <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A224E] dark:bg-slate-900 dark:text-white">
+                  <Share2 className="h-3 w-3 text-[#0CA84B]" />
                   {helperLeaf.roles.join(" + ")}
                 </span>
               )}
@@ -194,7 +193,7 @@ export function ImportQuestionsModal({
               <select
                 value={helperLeafId}
                 onChange={(e) => setHelperLeafId(e.target.value)}
-                className="min-w-[240px] flex-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1.5 text-xs dark:border-indigo-800 dark:bg-slate-950"
+                className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
               >
                 {ROADMAP_LEAVES.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -219,9 +218,9 @@ export function ImportQuestionsModal({
                   ];
                   setRawJson(JSON.stringify(tpl, null, 2));
                 }}
-                className="rounded-md bg-indigo-600 px-2.5 py-1.5 font-semibold text-white hover:bg-indigo-700"
+                className="rounded-lg bg-[#1557C0] px-3 py-2 font-bold text-white hover:bg-[#10469E]"
               >
-                Insert Template for Leaf
+                Insert Template
               </button>
             </div>
           </div>
@@ -234,13 +233,13 @@ export function ImportQuestionsModal({
                   setRawJson(SAMPLE_JSON);
                   setError(null);
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
               >
                 <Copy className="h-3 w-3" />
                 Load Sample
               </button>
 
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
                 <Upload className="h-3 w-3" />
                 Upload .json
                 <input
@@ -253,22 +252,22 @@ export function ImportQuestionsModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 font-medium">
+              <label className="flex items-center gap-1.5 font-semibold">
                 <input
                   type="checkbox"
                   checked={markAsDaily}
                   onChange={(e) => setMarkAsDaily(e.target.checked)}
                   className="rounded border-slate-300"
                 />
-                <CalendarClock className="h-3.5 w-3.5 text-indigo-500" />
-                Daily Mock Date:
+                <CalendarClock className="h-3.5 w-3.5 text-[#F2541B]" />
+                Daily Drop:
               </label>
               {markAsDaily && (
                 <input
                   type="date"
                   value={dailyDate}
                   onChange={(e) => setDailyDate(e.target.value)}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
                 />
               )}
               <input
@@ -276,7 +275,7 @@ export function ImportQuestionsModal({
                 value={sourceLabel}
                 onChange={(e) => setSourceLabel(e.target.value)}
                 placeholder="Source label"
-                className="w-28 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+                className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
               />
             </div>
           </div>
@@ -290,18 +289,18 @@ export function ImportQuestionsModal({
               setSuccessMsg(null);
             }}
             placeholder={SAMPLE_JSON}
-            className="w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+            className="w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-xs focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950"
           />
 
           {rawJson.trim() && (
             <div className="flex items-center gap-2 text-xs">
               {preview.valid ? (
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 font-bold text-[#0CA84B]">
                   <CheckCircle2 className="h-4 w-4" />
-                  Valid JSON array: {preview.count} question(s) ready
+                  Valid: {preview.count} question(s)
                 </span>
               ) : (
-                <span className="font-medium text-rose-600 dark:text-rose-400">
+                <span className="font-semibold text-[#F2541B]">
                   {preview.error}
                 </span>
               )}
@@ -309,13 +308,13 @@ export function ImportQuestionsModal({
           )}
 
           {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+            <div className="rounded-xl border border-[#F2541B]/40 bg-[#FFF5F0] px-3 py-2 text-xs font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
               {error}
             </div>
           )}
 
           {successMsg && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <div className="rounded-xl border border-[#0CA84B]/30 bg-[#ECFDF3] px-3 py-2 text-xs font-semibold text-[#0CA84B] dark:bg-[#0CA84B]/15 dark:text-emerald-300">
               {successMsg}
             </div>
           )}
@@ -325,7 +324,7 @@ export function ImportQuestionsModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+            className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
           >
             Cancel
           </button>
@@ -333,12 +332,12 @@ export function ImportQuestionsModal({
             type="button"
             disabled={!preview.valid || saving}
             onClick={handleImport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E] disabled:opacity-50"
           >
             {saving ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Publishing to D1...
+                Publishing...
               </>
             ) : (
               <>Publish {preview.valid ? `${preview.count} ` : ""}Questions</>

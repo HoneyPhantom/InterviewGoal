@@ -5,9 +5,12 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "InterviewGoal — ExamGoal CBT Platform on Cloudflare D1",
+  title: "InterviewGoal — Interview Prep App",
   description:
-    "Cloudflare D1 CBT mock interview platform for SDE/SWE and QuantDeveloper with roadmap trees, daily admin mocks, and 1-call Gemini grading.",
+    "Focused CBT mock interview prep for QuantDeveloper and SDE/SWE with topic roadmaps, daily mocks, and diagnostic analytics.",
+  icons: {
+    icon: "/icon.svg",
+  },
 };
 
 export default function RootLayout({

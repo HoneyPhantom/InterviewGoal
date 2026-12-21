@@ -31,6 +31,7 @@ import {
   ZAxis,
 } from "recharts";
 import { useApp } from "@/components/AppContext";
+import { ImprovementGuide } from "@/components/ImprovementGuide";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { formatDuration, getQuestionTitle } from "@/lib/presets";
 import type {
@@ -57,42 +58,43 @@ const QUADRANT_META: Record<
 > = {
   fast_and_strong: {
     label: "Fast & Strong",
-    subtitle: "Optimal mastery & speed",
+    subtitle: "Accurate & within target time",
     rule: "Time <= Target AND Score > 6/10",
     cardClass:
-      "border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30",
+      "border-[#0CA84B]/30 bg-[#ECFDF3]/70 dark:border-[#0CA84B]/40 dark:bg-[#0CA84B]/10",
     badgeClass:
-      "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200",
-    dotColor: "#10b981",
+      "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300",
+    dotColor: "#0CA84B",
   },
   overtime_and_strong: {
     label: "Overtime & Strong",
     subtitle: "Accurate, needs speed",
     rule: "Time > Target AND Score > 6/10",
     cardClass:
-      "border-sky-200 bg-sky-50/60 dark:border-sky-900/60 dark:bg-sky-950/30",
-    badgeClass: "bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-200",
-    dotColor: "#0ea5e9",
+      "border-[#1557C0]/30 bg-[#EEF4FF]/70 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/10",
+    badgeClass:
+      "bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300",
+    dotColor: "#1557C0",
   },
   rushed_and_weak: {
     label: "Rushed & Weak",
-    subtitle: "Careless / shallow pass",
+    subtitle: "Too fast / shallow pass",
     rule: "Time <= Target AND Score <= 6/10",
     cardClass:
-      "border-amber-200 bg-amber-50/60 dark:border-amber-900/60 dark:bg-amber-950/30",
+      "border-[#FB8C59]/40 bg-[#FFF8F4] dark:border-[#FB8C59]/40 dark:bg-[#FB8C59]/10",
     badgeClass:
-      "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200",
-    dotColor: "#f59e0b",
+      "bg-[#FFF3EE] text-[#D95B26] dark:bg-[#FB8C59]/20 dark:text-orange-300",
+    dotColor: "#FB8C59",
   },
   overtime_and_weak: {
     label: "Overtime & Weak",
-    subtitle: "Conceptual gap / bottleneck",
+    subtitle: "Conceptual bottleneck",
     rule: "Time > Target AND Score <= 6/10",
     cardClass:
-      "border-rose-200 bg-rose-50/60 dark:border-rose-900/60 dark:bg-rose-950/30",
+      "border-[#F2541B]/40 bg-[#FFF5F0] dark:border-[#F2541B]/40 dark:bg-[#F2541B]/10",
     badgeClass:
-      "bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-200",
-    dotColor: "#ef4444",
+      "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300",
+    dotColor: "#F2541B",
   },
 };
 
@@ -282,7 +284,7 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
           mode: "remix_retry",
           questionIds: weakIds,
           questionCount: weakIds.length,
-          mockLevel: mock.mockLevel,
+          difficulties: ["Easy", "Medium", "Hard"],
         }),
       });
       const data = (await res.json()) as { mock?: MockTest; error?: string };
@@ -299,16 +301,16 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
-        <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-        Loading Post-Test Evaluation Report...
+      <div className="flex h-64 items-center justify-center gap-2 text-sm font-medium text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin text-[#1557C0]" />
+        Loading Analysis Report...
       </div>
     );
   }
 
   if (error || !analysis || !mock) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+      <div className="rounded-xl border border-[#F2541B]/40 bg-[#FFF5F0] p-6 text-sm font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
         {error || "Report unavailable."}
       </div>
     );
@@ -324,19 +326,17 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       {!isGraded && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2541B]/40 bg-[#FFF5F0] p-4 text-xs text-[#0A224E] dark:bg-[#F2541B]/15 dark:text-orange-200">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F2541B]" />
             <div>
               <div className="font-bold">
                 {analysis.gradingStatus === "rate_limited"
-                  ? "Gemini API Rate Limit (429) — Local Self-Review Mode Active"
-                  : "AI Grading Unavailable — Local Self-Review Mode Active"}
+                  ? "Gemini Rate Limit (429) — Local Review Mode"
+                  : "AI Grading Unavailable — Local Review Mode"}
               </div>
-              <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-                {analysis.gradingError || analysis.summaryFeedback} Every
-                question&apos;s local <strong>Ideal Answer</strong> and{" "}
-                <strong>Key Points</strong> are ready below.
+              <p className="mt-0.5 text-slate-700 dark:text-orange-300">
+                {analysis.gradingError || analysis.summaryFeedback}
               </p>
             </div>
           </div>
@@ -344,14 +344,14 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
             type="button"
             disabled={retryingGrade}
             onClick={handleRetryGrading}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#F2541B] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#D94612] disabled:opacity-60"
           >
             {retryingGrade ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            Retry AI Grading (1 Call)
+            Retry AI Grading
           </button>
         </div>
       )}
@@ -359,20 +359,22 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+            <span className="rounded-full bg-[#EEF4FF] px-3 py-0.5 text-xs font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
               {analysis.role} • {analysis.mockMode.replace("_", " ")}
             </span>
             {analysis.gradingModel && (
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                Graded by {analysis.gradingModel} (1 API call)
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {analysis.gradingModel}
               </span>
             )}
             <span className="text-xs text-slate-500">
               {new Date(analysis.createdAt).toLocaleString()}
             </span>
           </div>
-          <h1 className="mt-1.5 text-xl font-bold">{analysis.mockTitle}</h1>
-          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          <h1 className="mt-1.5 text-xl font-extrabold text-[#0A224E] dark:text-white">
+            {analysis.mockTitle}
+          </h1>
+          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
             {analysis.summaryFeedback}
           </p>
         </div>
@@ -383,7 +385,7 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
               type="button"
               disabled={launchingRemix}
               onClick={handleRemixWeakFromMock}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1557C0] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#10469E] disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Retry {weakCount} Weak Question(s)
@@ -391,25 +393,25 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
           )}
           <Link
             href="/vault"
-            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Back to Vault
+            History &amp; Bank
           </Link>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         {(
           [
-            { id: "overview", label: "1. Scorecard & Overview", icon: Award },
+            { id: "overview", label: "1. Scorecard & Topics", icon: Award },
             {
               id: "quadrant",
-              label: "2. Time Management Quadrant",
+              label: "2. Time Quadrants",
               icon: Target,
             },
             {
               id: "review",
-              label: "3. Question-by-Question Review",
+              label: "3. Question Review",
               icon: Layers,
             },
           ] as const
@@ -421,13 +423,13 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition ${
                 active
-                  ? "bg-indigo-600 text-white shadow-xs"
+                  ? "bg-[#1557C0] text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               }`}
             >
-              <Icon className="h-3.5 w-3.5" />
+              <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
             </button>
           );
@@ -437,93 +439,97 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
       {activeTab === "overview" && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-medium text-slate-500">
-                Overall Score (0–100)
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold text-slate-500">
+                Overall Score
               </div>
               <div
                 className={`mt-1 text-3xl font-extrabold tabular-nums ${
                   !isGraded
-                    ? "text-amber-600"
+                    ? "text-[#F2541B]"
                     : analysis.overallScore > 60
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
+                      ? "text-[#0CA84B]"
+                      : "text-[#F2541B]"
                 }`}
               >
                 {isGraded ? analysis.overallScore : "—"}
                 <span className="text-sm font-medium text-slate-400">/100</span>
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                {isGraded ? "Pass bar > 60/100" : "Pending AI grading"}
+              <div className="mt-1 text-xs text-slate-500">
+                {isGraded ? "Target > 60/100" : "Pending grading"}
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-medium text-slate-500">
-                Accuracy (&gt; 6/10 Rate)
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold text-slate-500">
+                Accuracy (&gt; 6/10)
               </div>
-              <div className="mt-1 text-3xl font-extrabold text-indigo-600 tabular-nums dark:text-indigo-400">
+              <div className="mt-1 text-3xl font-extrabold text-[#1557C0] tabular-nums dark:text-sky-300">
                 {isGraded ? `${analysis.accuracyPercent}%` : "—"}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
+              <div className="mt-1 text-xs text-slate-500">
                 {analysis.attemptedCount} / {analysis.totalQuestions} attempted
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-medium text-slate-500">
-                Time Taken vs Allotted
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold text-slate-500">
+                Time Used
               </div>
-              <div className="mt-1 font-mono text-2xl font-extrabold tabular-nums">
+              <div className="mt-1 font-mono text-2xl font-extrabold text-[#0A224E] tabular-nums dark:text-white">
                 {formatDuration(analysis.totalTimeTakenSeconds)}
                 <span className="text-sm font-normal text-slate-400">
                   {" "}
                   / {formatDuration(analysis.timeLimitSeconds)}
                 </span>
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Target/Q: {formatDuration(analysis.targetTimePerQuestionSeconds)}
+              <div className="mt-1 text-xs text-slate-500">
+                Target: {formatDuration(analysis.targetTimePerQuestionSeconds)}/Q
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs font-medium text-slate-500">
-                Mistake Vault Additions
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="text-xs font-bold text-slate-500">
+                Needs Review
               </div>
-              <div className="mt-1 text-3xl font-extrabold text-amber-600 tabular-nums dark:text-amber-400">
+              <div className="mt-1 text-3xl font-extrabold text-[#F2541B] tabular-nums">
                 {isGraded ? weakCount : "—"}
               </div>
-              <div className="mt-1 text-[11px] text-slate-500">
-                Score &lt;= 6/10 or Flagged Difficult
+              <div className="mt-1 text-xs text-slate-500">
+                Score &le; 6/10 or Flagged
               </div>
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-              <h2 className="text-sm font-bold">Topic / Section Breakdown</h2>
+              <h2 className="text-sm font-bold text-[#0A224E] dark:text-white">
+                Topic Breakdown
+              </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
                   <tr>
-                    <th className="px-5 py-3 font-semibold">Topic / Section</th>
-                    <th className="px-5 py-3 font-semibold">Avg Score (0–100)</th>
-                    <th className="px-5 py-3 font-semibold">Attempted</th>
-                    <th className="px-5 py-3 font-semibold">Avg Time / Q</th>
+                    <th className="px-5 py-3 font-bold">Topic</th>
+                    <th className="px-5 py-3 font-bold">Avg Score</th>
+                    <th className="px-5 py-3 font-bold">Attempted</th>
+                    <th className="px-5 py-3 font-bold">Avg Time / Q</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {analysis.sectionBreakdown.map((sec) => (
                     <tr key={sec.section}>
-                      <td className="px-5 py-3 font-semibold">{sec.section}</td>
+                      <td className="px-5 py-3 font-semibold text-[#0A224E] dark:text-white">
+                        {sec.section}
+                      </td>
                       <td className="px-5 py-3 font-mono font-bold tabular-nums">
                         {isGraded ? (
                           <span
                             className={
                               sec.avgScore > 60
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-rose-600 dark:text-rose-400"
+                                ? "text-[#0CA84B]"
+                                : "text-[#F2541B]"
                             }
                           >
                             {sec.avgScore}/100
@@ -601,14 +607,14 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                               setReviewFilter("all");
                               setActiveTab("review");
                             }}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs shadow-2xs transition hover:border-indigo-400 dark:border-slate-700 dark:bg-slate-900"
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs shadow-2xs transition hover:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
                           >
-                            <div className="font-semibold">
+                            <div className="font-bold text-[#0A224E] dark:text-white">
                               Q#{qNum}:{" "}
                               {q ? getQuestionTitle(q).slice(0, 32) : ev.questionId}
                             </div>
-                            <div className="mt-0.5 font-mono text-[10px] text-slate-500 tabular-nums">
-                              Score {ev.score}/10 •{" "}
+                            <div className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">
+                              {ev.score}/10 •{" "}
                               {formatDuration(ev.timeSpentSeconds)} /{" "}
                               {formatDuration(ev.targetTimeSeconds)}
                             </div>
@@ -717,9 +723,9 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                 key={f.id}
                 type="button"
                 onClick={() => setReviewFilter(f.id)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   reviewFilter === f.id
-                    ? "bg-indigo-600 text-white"
+                    ? "bg-[#1557C0] text-white"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                 }`}
               >
@@ -745,31 +751,31 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
             return (
               <div
                 key={ev.questionId}
-                className={`rounded-xl border bg-white p-5 shadow-xs dark:bg-slate-900 ${
+                className={`rounded-2xl border bg-white p-5 shadow-xs dark:bg-slate-900 ${
                   isFocused
-                    ? "border-indigo-500 ring-2 ring-indigo-500/30"
+                    ? "border-[#1557C0] ring-2 ring-[#1557C0]/25"
                     : "border-slate-200 dark:border-slate-800"
                 }`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-bold text-white dark:bg-slate-100 dark:text-slate-900">
+                      <span className="rounded-md bg-[#0A224E] px-2.5 py-0.5 text-xs font-bold text-white">
                         Q#{qNum}
                       </span>
-                      <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                      <span className="text-xs font-bold text-[#1557C0] dark:text-sky-300">
                         {q?.topic} • {q?.difficulty}
                       </span>
                       {isGraded && (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${qMeta.badgeClass}`}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${qMeta.badgeClass}`}
                         >
                           {qMeta.label}
                         </span>
                       )}
                       {st?.flaggedDifficult && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          <Flag className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-[11px] font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
+                          <Flag className="h-3 w-3" />
                           Flagged
                         </span>
                       )}
@@ -783,12 +789,12 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                       {formatDuration(ev.targetTimeSeconds)}
                     </div>
                     <div
-                      className={`rounded-lg px-3 py-1 font-mono text-base font-extrabold tabular-nums ${
+                      className={`rounded-xl px-3 py-1 font-mono text-base font-extrabold tabular-nums ${
                         !isGraded
-                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          ? "bg-[#FFF3EE] text-[#F2541B]"
                           : ev.score > 6
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                            ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                            : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
                       }`}
                     >
                       {isGraded ? `${ev.score}/10` : "Self-Review"}
@@ -797,18 +803,18 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                 </div>
 
                 {q && (
-                  <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-950">
+                  <div className="mt-3 rounded-xl bg-slate-50 p-3.5 dark:bg-slate-950">
                     <MarkdownRenderer content={q.question} />
                   </div>
                 )}
 
                 {ev.keyPoints.length > 0 && (
-                  <div className="mt-3 rounded-lg border border-indigo-200/80 bg-indigo-50/40 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/20">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300">
-                      <ListChecks className="h-3.5 w-3.5" />
-                      Key Points Checklist
+                  <div className="mt-3 rounded-xl border border-[#1557C0]/25 bg-[#EEF4FF]/50 p-3.5 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/10">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#1557C0] dark:text-sky-300">
+                      <ListChecks className="h-4 w-4" />
+                      Key Points
                     </div>
-                    <ul className="list-disc space-y-0.5 pl-5 text-xs text-slate-700 dark:text-slate-300">
+                    <ul className="list-disc space-y-1 pl-5 text-xs text-slate-700 dark:text-slate-300">
                       {ev.keyPoints.map((kp, i) => (
                         <li key={i}>{kp}</li>
                       ))}
@@ -817,39 +823,39 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                 )}
 
                 <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <div className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-800">
+                  <div className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800">
                     <div className="mb-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
                       <span>Your Answer</span>
                       {!ev.attempted && (
-                        <span className="text-rose-600">Unattempted</span>
+                        <span className="text-[#F2541B]">Unattempted</span>
                       )}
                     </div>
                     {candidateAnswer ? (
                       <MarkdownRenderer content={candidateAnswer} />
                     ) : (
                       <p className="text-xs italic text-slate-400">
-                        No response submitted for this question.
+                        No answer submitted.
                       </p>
                     )}
                   </div>
 
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/30 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/10">
-                    <div className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                      Local Ideal Answer
+                  <div className="rounded-xl border border-[#0CA84B]/30 bg-[#ECFDF3]/40 p-3.5 dark:border-[#0CA84B]/30 dark:bg-[#0CA84B]/10">
+                    <div className="mb-2 text-xs font-bold uppercase tracking-wider text-[#0CA84B]">
+                      Ideal Answer
                     </div>
                     <MarkdownRenderer content={ev.idealAnswer} />
                   </div>
                 </div>
 
                 {isGraded && (
-                  <div className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50">
+                  <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50">
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div>
-                        <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        <div className="mb-1 flex items-center gap-1 text-xs font-bold text-[#0CA84B]">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Strengths
                         </div>
-                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-600 dark:text-slate-400">
+                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700 dark:text-slate-300">
                           {ev.strengths.length > 0 ? (
                             ev.strengths.map((s, i) => <li key={i}>{s}</li>)
                           ) : (
@@ -858,11 +864,11 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                         </ul>
                       </div>
                       <div>
-                        <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                        <div className="mb-1 flex items-center gap-1 text-xs font-bold text-[#F2541B]">
                           <XCircle className="h-3.5 w-3.5" />
                           Missing Points
                         </div>
-                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-600 dark:text-slate-400">
+                        <ul className="list-disc space-y-0.5 pl-4 text-xs text-slate-700 dark:text-slate-300">
                           {ev.missingPoints.length > 0 ? (
                             ev.missingPoints.map((g, i) => <li key={i}>{g}</li>)
                           ) : (
@@ -874,8 +880,8 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
 
                     {ev.improvedAnswer && (
                       <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-                        <div className="mb-1 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                          AI Improved Answer
+                        <div className="mb-1 text-xs font-bold text-[#1557C0] dark:text-sky-300">
+                          Improved Answer
                         </div>
                         <MarkdownRenderer content={ev.improvedAnswer} />
                       </div>
@@ -884,8 +890,8 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                 )}
 
                 <div className="mt-4">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Personal Note (saved to D1 per user)
+                  <label className="mb-1.5 block text-xs font-bold text-[#0A224E] dark:text-slate-200">
+                    Personal Note
                   </label>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <textarea
@@ -897,14 +903,14 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                           [ev.questionId]: e.target.value,
                         }))
                       }
-                      placeholder="Add your own takeaway or reminder..."
-                      className="flex-1 rounded-lg border border-slate-300 bg-white p-2 text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+                      placeholder="Write a 1-line takeaway to remember next time..."
+                      className="flex-1 rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                     />
                     <button
                       type="button"
                       disabled={savingNoteId === ev.questionId}
                       onClick={() => handleSaveNote(ev.questionId)}
-                      className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-700"
+                      className="inline-flex items-center justify-center gap-1.5 self-start rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E]"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savedNoteId === ev.questionId
@@ -920,6 +926,9 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
           })}
         </div>
       )}
+
+      {/* Actionable Self-Improvement Guide */}
+      <ImprovementGuide variant="analysis" />
     </div>
   );
 }

@@ -87,7 +87,7 @@ export default function MistakeNotebookPage() {
           ? q.topic
           : q.lastMistakeCategory && q.lastMistakeCategory !== "None"
             ? q.lastMistakeCategory
-            : "Flagged / Uncategorized";
+            : "Flagged / Saved";
       const list = map.get(key) ?? [];
       list.push(q);
       map.set(key, list);
@@ -117,7 +117,7 @@ export default function MistakeNotebookPage() {
           mode: "remix_retry",
           questionIds: Array.from(selectedIds),
           questionCount: selectedIds.size,
-          mockLevel: "Mixed",
+          difficulties: ["Easy", "Medium", "Hard"],
         }),
       });
       const data = (await res.json()) as { mock?: MockTest; error?: string };
@@ -135,22 +135,18 @@ export default function MistakeNotebookPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            <BookX className="h-5 w-5 text-rose-600" />
-            {activeRole} Mistake Notebook
+        <div className="flex items-center gap-2.5">
+          <BookX className="h-5 w-5 text-[#F2541B]" />
+          <h2 className="text-lg font-extrabold text-[#0A224E] dark:text-white">
+            {activeRole} Mistake Notebook ({weakQuestions.length})
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Vault of your weak (score &lt;= 6/10), flagged difficult, or
-            bookmarked {activeRole} questions.
-          </p>
         </div>
 
         <button
           type="button"
           disabled={selectedIds.size === 0 || launching}
           onClick={handleRemixSelected}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E] disabled:opacity-40"
         >
           {launching ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -162,27 +158,27 @@ export default function MistakeNotebookPage() {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+        <div className="rounded-xl border border-[#F2541B]/40 bg-[#FFF5F0] px-4 py-3 text-sm font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
           {error}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+          <Search className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by question, topic, or personal note..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
+            placeholder="Search mistakes or personal notes..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm focus:border-[#1557C0] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950"
           />
         </div>
 
         <select
           value={filterTopic}
           onChange={(e) => setFilterTopic(e.target.value)}
-          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
         >
           <option value="ALL">All Topics</option>
           {topics.map((t) => (
@@ -195,9 +191,9 @@ export default function MistakeNotebookPage() {
         <select
           value={filterMistake}
           onChange={(e) => setFilterMistake(e.target.value)}
-          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
         >
-          <option value="ALL">All Mistake Categories</option>
+          <option value="ALL">All Error Types</option>
           {mistakes.map((m) => (
             <option key={m} value={m}>
               {m}
@@ -205,21 +201,21 @@ export default function MistakeNotebookPage() {
           ))}
         </select>
 
-        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs dark:bg-slate-800">
+        <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-800">
           {(
             [
-              { id: "topic", label: "Group: Topic" },
-              { id: "mistake", label: "Group: Mistake" },
-              { id: "flat", label: "Flat" },
+              { id: "topic", label: "Topic" },
+              { id: "mistake", label: "Error Type" },
+              { id: "flat", label: "All" },
             ] as const
           ).map((g) => (
             <button
               key={g.id}
               type="button"
               onClick={() => setGroupBy(g.id)}
-              className={`rounded-md px-2.5 py-1 font-medium ${
+              className={`rounded-lg px-3 py-1.5 ${
                 groupBy === g.id
-                  ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-slate-100"
+                  ? "bg-white text-[#0A224E] shadow-2xs dark:bg-slate-900 dark:text-white"
                   : "text-slate-500"
               }`}
             >
@@ -230,39 +226,35 @@ export default function MistakeNotebookPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-          Your {activeRole} Mistake Notebook is clean!
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+          No weak or flagged questions right now.
         </div>
       ) : (
         <div className="space-y-4">
           {grouped.map(([groupName, items]) => (
             <div
               key={groupName}
-              className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950">
-                <span className="text-xs font-bold">{groupName}</span>
-                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold tabular-nums dark:bg-slate-800">
-                  {items.length} question(s)
+              <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
+                <span className="text-sm font-bold text-[#0A224E] dark:text-white">
+                  {groupName}
+                </span>
+                <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold tabular-nums dark:bg-slate-800">
+                  {items.length} Qs
                 </span>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-100 text-[11px] text-slate-500 dark:border-slate-800">
+                  <thead className="border-b border-slate-100 text-xs text-slate-500 dark:border-slate-800">
                     <tr>
                       <th className="w-10 px-4 py-2.5"></th>
-                      <th className="px-4 py-2.5 font-semibold">Question</th>
-                      <th className="px-4 py-2.5 font-semibold">Topic</th>
-                      <th className="px-4 py-2.5 font-semibold">
-                        Mistake Category
-                      </th>
-                      <th className="px-4 py-2.5 font-semibold">
-                        Last / Avg (0–100)
-                      </th>
-                      <th className="px-4 py-2.5 font-semibold">
-                        Personal Note
-                      </th>
+                      <th className="px-4 py-2.5 font-bold">Question</th>
+                      <th className="px-4 py-2.5 font-bold">Topic</th>
+                      <th className="px-4 py-2.5 font-bold">Error Type</th>
+                      <th className="px-4 py-2.5 font-bold">Score</th>
+                      <th className="px-4 py-2.5 font-bold">Note</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -276,27 +268,26 @@ export default function MistakeNotebookPage() {
                         >
                           <td className="px-4 py-3">
                             {checked ? (
-                              <CheckSquare className="h-4 w-4 text-indigo-600" />
+                              <CheckSquare className="h-4 w-4 text-[#1557C0]" />
                             ) : (
                               <Square className="h-4 w-4 text-slate-400" />
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            <div className="text-sm font-semibold text-[#0A224E] dark:text-white">
                               {getQuestionTitle(q)}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-500">
-                              <span className="font-mono">{q.id}</span>
-                              <span>• {q.difficulty}</span>
+                            <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                              <span>{q.difficulty}</span>
                               {q.flaggedDifficult && (
-                                <span className="inline-flex items-center gap-0.5 text-rose-600">
-                                  <Flag className="h-2.5 w-2.5" /> Flagged
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-[#F2541B]">
+                                  <Flag className="h-3 w-3" /> Flagged
                                 </span>
                               )}
                               {q.bookmarked && (
-                                <span className="inline-flex items-center gap-0.5 text-amber-600">
-                                  <Star className="h-2.5 w-2.5 fill-amber-500" />{" "}
-                                  Bookmarked
+                                <span className="inline-flex items-center gap-0.5 font-semibold text-[#1557C0]">
+                                  <Star className="h-3 w-3 fill-[#1557C0]" />{" "}
+                                  Starred
                                 </span>
                               )}
                             </div>
@@ -307,7 +298,7 @@ export default function MistakeNotebookPage() {
                           <td className="px-4 py-3">
                             {q.lastMistakeCategory &&
                             q.lastMistakeCategory !== "None" ? (
-                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                              <span className="rounded-full bg-[#FFF3EE] px-2.5 py-0.5 text-xs font-bold text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300">
                                 {q.lastMistakeCategory}
                               </span>
                             ) : (
@@ -318,15 +309,11 @@ export default function MistakeNotebookPage() {
                             <span
                               className={
                                 (q.lastScore ?? q.avgScore) <= 60
-                                  ? "text-rose-600 dark:text-rose-400"
-                                  : "text-emerald-600 dark:text-emerald-400"
+                                  ? "text-[#F2541B]"
+                                  : "text-[#0CA84B]"
                               }
                             >
-                              {q.lastScore ?? q.avgScore}
-                            </span>
-                            <span className="text-slate-400">
-                              {" "}
-                              / avg {q.avgScore}
+                              {q.lastScore ?? q.avgScore}/100
                             </span>
                           </td>
                           <td className="max-w-xs truncate px-4 py-3 text-slate-500">

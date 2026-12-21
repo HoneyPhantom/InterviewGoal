@@ -5,7 +5,11 @@
     "topic": "CPU Cache, False Sharing & Allocators",
     "subtopic": "Computer Architecture & Memory",
     "difficulty": "Medium",
-    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "Explain false sharing in multi-threaded C++ systems. How do you detect it, and how do you eliminate it in a shared struct accessed by producer and consumer threads?",
     "idealAnswer": "False sharing occurs when two or more threads on different CPU cores modify independent variables that reside on the same CPU cache line (typically 64 bytes on x86_64). Because cache coherency protocols (MESI/MOESI) invalidate the entire cache line on a write, cores repeatedly bounce ownership of the line across the interconnect, causing severe latency degradation.\n\nTo detect it, use hardware performance counters via `perf c2c` (Cache-to-Cache) or `perf stat -e cache-misses` looking for high HITM (Hit Modified) stalls. To eliminate it, align independent hot fields on separate cache lines using `alignas(64)` or `std::hardware_destructive_interference_size` (or explicit padding arrays) so producer-written and consumer-written indices sit on distinct 64-byte lines.",
     "keyPoints": [
@@ -21,7 +25,11 @@
     "topic": "OS Internals, Lock-Free & Atomics",
     "subtopic": "Operating Systems & Concurrency",
     "difficulty": "Hard",
-    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "Design a lock-free Single-Producer Single-Consumer (SPSC) bounded ring buffer in C++20. Specify the exact `std::memory_order` guarantees required for `head` and `tail` and why `memory_order_seq_cst` is unnecessary.",
     "idealAnswer": "An SPSC ring buffer uses a fixed-size power-of-two array `buffer_[N]` with separate cache-line aligned `head_` (written by consumer, read by producer) and `tail_` (written by producer, read by consumer).\n\n- **Producer (`push`)**: loads `tail_` (`relaxed`), loads `head_` (`acquire`) to verify space `(tail + 1) & mask != head`, writes payload into `buffer_[tail]`, and stores `tail_ = nextTail` with `memory_order_release`.\n- **Consumer (`pop`)**: loads `head_` (`relaxed`), loads `tail_` (`acquire`) to verify `head != tail`, reads `buffer_[head]`, and stores `head_ = nextHead` with `memory_order_release`.\n\n`release`/`acquire` establishes a happens-before relationship ensuring the buffer slot write is visible before `tail_` advances (and slot read completes before `head_` advances). `seq_cst` adds unnecessary global memory fences (like `MFENCE` on x86 stores), hurting throughput.",
     "keyPoints": [
@@ -37,13 +45,16 @@
     "topic": "Market Microstructure & Order Books",
     "subtopic": "Financial Theory & Markets",
     "difficulty": "Medium",
-    "roles": ["QuantDeveloper"],
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "Design the in-memory data structures for a high-throughput Limit Order Book (LOB) supporting `AddOrder`, `CancelOrder(orderId)`, and `GetBestBidAsk()` in O(1) or O(log P) time.",
-    "idealAnswer": "A classic low-latency LOB combines:\n1. **Price Levels Map**: For each side (Bid/Ask), store active `PriceLevel` objects ordered by price—using a flat sorted structure or tick-indexed array if price range is bounded for O(1) lookup, plus cached `bestBid_` and `bestAsk_` pointers.\n2. **FIFO Order Queue per Price Level**: Each `PriceLevel` maintains an intrusive doubly-linked list of `Order` nodes (`head`, `tail`, `totalVolume`) so FIFO matching and mid-queue cancellation are both **O(1)** without allocations.\n3. **Order ID Hash Table**: A flat open-addressing hash map `orderId -> Order*` (pre-allocated from a memory pool/arena) enables **O(1)** `CancelOrder` by unlinking the node directly from its parent `PriceLevel` doubly-linked list.",
+    "idealAnswer": "A classic low-latency LOB combines:\n1. **Price Levels Map**: For each side (Bid/Ask), store active `PriceLevel` objects ordered by price—using a flat array/hash + sorted structure (e.g., `std::map` or flat sorted vector/B-tree for dense ticks) or a fixed tick-indexed array if price range is bounded for O(1) lookup, plus cached `bestBid_` and `bestAsk_` pointers.\n2. **FIFO Order Queue per Price Level**: Each `PriceLevel` maintains an intrusive doubly-linked list of `Order` nodes (`head`, `tail`, `totalVolume`) so FIFO matching and mid-queue cancellation are both **O(1)** without allocations.\n3. **Order ID Hash Table**: A flat open-addressing hash map `orderId -> Order*` (pre-allocated from a memory pool/arena) enables **O(1)** `CancelOrder` by unlinking the node directly from its parent `PriceLevel` doubly-linked list.",
     "keyPoints": [
       "Intrusive doubly-linked list per price level for O(1) FIFO append and cancel unlink",
       "Hash map from orderId to Order pointer for O(1) lookup on cancel/modify",
-      "Ordered price-level index + cached best bid/ask pointers",
+      "Ordered price-level index (B-tree / sorted map / tick-indexed array) + cached BBO",
       "Object pool / arena allocator to avoid heap malloc/free on the hot path"
     ]
   },
@@ -53,9 +64,13 @@
     "topic": "Templates, STL & Modern C++",
     "subtopic": "C++ & Systems Programming",
     "difficulty": "Easy",
-    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "Why are `std::unordered_map` and virtual functions often avoided on the ultra-low-latency hot path? What alternatives are preferred?",
-    "idealAnswer": "`std::unordered_map` uses node-based chaining, which triggers per-insert heap allocations (`new`/`delete`) and pointer chasing across non-contiguous memory, causing L1/L2 cache misses. Virtual functions prevent compiler inlining, add an indirect vtable pointer dereference (branch target prediction pressure), and inhibit devirtualization.\n\nPreferred alternatives:\n- Replace `std::unordered_map` with open-addressing flat hash maps (e.g., `absl::flat_hash_map`, Robin Hood hashing, or fixed-capacity pre-allocated arrays).\n- Replace runtime polymorphism with static polymorphism via templates, CRTP, `std::variant` + `std::visit`, or C++20 concepts.",
+    "idealAnswer": "`std::unordered_map` uses node-based chaining, which triggers per-insert heap allocations (`new`/`delete`) and pointer chasing across non-contiguous memory, causing L1/L2 cache misses. Virtual functions prevent compiler inlining, add an indirect vtable pointer dereference (branch target prediction pressure), and inhibit devirtualization.\n\nPreferred alternatives:\n- Replace `std::unordered_map` with open-addressing flat hash maps (e.g., `absl::flat_hash_map`, Robin Hood hashing, or fixed-capacity pre-allocated arrays).\n- Replace runtime polymorphism with static polymorphism via templates, CRTP, `std::variant` + `std::visit`, or concepts.",
     "keyPoints": [
       "std::unordered_map causes node heap allocations and pointer-chasing cache misses",
       "Virtual dispatch inhibits inlining and incurs indirect branch/vtable lookup cost",
@@ -69,9 +84,13 @@
     "topic": "Streaming Windows, Heaps & Tries",
     "subtopic": "Algorithms & Data Structures",
     "difficulty": "Medium",
-    "roles": ["SDE/SWE", "QuantDeveloper"],
-    "question": "You receive a continuous stream of `(timestamp, price)` events and need to query the rolling maximum vs rolling median over the last `W` seconds. Compare data structures and time complexities for both.",
-    "idealAnswer": "- **Rolling Maximum over window `W`**: Use a **monotonic decreasing deque** storing `(timestamp, price)`. Evict expired front elements (`now - front.ts > W`), pop smaller elements from the back before pushing, and read the front in **O(1) amortized** time per tick.\n- **Rolling Median over window `W`**: A monotonic deque cannot track medians. Instead, maintain **two balanced multisets / heaps** (`maxHeap` for lower half, `minHeap` for upper half) with lazy deletion (hash map of expired counts) or an order-statistic tree, giving **O(log K)** per update/eviction and **O(1)** median lookup.",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
+    "question": "You receive a continuous stream of `(timestamp, price)` ticks and need to query the Volume-Weighted or Time-Weighted moving median / rolling maximum over the last `W` seconds. Compare data structures for rolling max vs rolling median.",
+    "idealAnswer": "- **Rolling Maximum over window `W`**: Use a **monotonic decreasing deque** storing `(timestamp, price)`. Evict expired front elements (`now - front.ts > W`), pop smaller elements from the back before pushing, and read the front in **O(1) amortized** time per tick.\n- **Rolling Median over window `W`**: A monotonic deque cannot track medians. Instead, maintain **two balanced multisets / heaps** (`maxHeap` for lower half, `minHeap` for upper half) with lazy deletion (hash map of expired counts) or an order-statistic tree (PBDS / Fenwick tree over discretized prices), giving **O(log K)** per update/eviction and **O(1)** median lookup.",
     "keyPoints": [
       "Monotonic deque achieves O(1) amortized rolling max with timestamp expiry",
       "Two-heap (lower max-heap, upper min-heap) with lazy deletion for rolling median",
@@ -85,9 +104,13 @@
     "topic": "Scalable System Design & Caching",
     "subtopic": "System Design & Architecture",
     "difficulty": "Hard",
-    "roles": ["SDE/SWE"],
-    "question": "Design a distributed rate limiter protecting an API gateway at 500k req/sec across multiple PoPs. Address consistency vs latency trade-offs and hot-key mitigation.",
-    "idealAnswer": "At 500k req/sec, synchronous cross-region consensus on every request is prohibitive. Use a two-tier architecture:\n1. **Local In-Memory Token Bucket / Sliding Window** at each gateway node for sub-millisecond enforcement.\n2. **Asynchronous Redis Cluster Sync** using atomic Lua scripts batched every 50–100ms (or quota leasing where each PoP leases quota chunks from Redis).\n\nTrade-offs: Batching/quota-leasing trades strict global exactness (allowing a small bounded burst overshoot during window boundaries) for <1ms p99 latency and resilience if Redis temporarily degrades (fail-open vs fail-closed policy per endpoint). Mitigate hot keys by sharding counters across `N` buckets or maintaining local coalescing buffers.",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
+    "question": "Design a distributed rate limiter protecting an exchange gateway API at 500k req/sec across multiple PoPs. Address consistency vs latency trade-offs and hot-key mitigation.",
+    "idealAnswer": "At 500k req/sec, synchronous cross-region consensus on every request is prohibitive. Use a two-tier architecture:\n1. **Local In-Memory Token Bucket / Sliding Window** at each gateway node for sub-millisecond enforcement.\n2. **Asynchronous Redis Cluster Sync** using atomic Lua scripts (`INCRBY` / token bucket refill) batched every 50–100ms (or gossip-based quota allocation where each PoP leases quota chunks from Redis).\n\nTrade-offs: Batching/quota-leasing trades strict global exactness (allowing a small bounded burst overshoot during window boundaries) for <1ms p99 latency and resilience if Redis temporarily degrades (fail-open vs fail-closed policy per endpoint). Mitigate hot keys by sharding counters across `N` buckets or maintaining local coalescing buffers.",
     "keyPoints": [
       "Local in-memory token bucket + async batched/leased sync with Redis",
       "Atomic Redis Lua script to prevent read-modify-write races",
@@ -101,9 +124,12 @@
     "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
     "subtopic": "High Performance Computing",
     "difficulty": "Medium",
-    "roles": ["QuantDeveloper"],
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "Explain how kernel bypass (e.g., DPDK or Solarflare OpenOnload/ef_vi) reduces tick-to-trade network latency compared to standard POSIX sockets (`epoll`).",
-    "idealAnswer": "Standard POSIX sockets traverse the Linux kernel network stack: NIC DMA -> interrupt (IRQ) -> softirq (`NET_RX`) -> sk_buff allocation -> TCP/UDP stack -> context switch into userspace via `epoll_wait`/`recv`.\n\nKernel bypass maps the NIC's RX/TX ring buffers directly into userspace virtual memory (`mmap`). A dedicated pinned thread busy-polls the NIC ring in userspace, eliminating system calls, context switches, hardware interrupts, and `sk_buff` copies—cutting network stack latency from ~10–30 microseconds down to ~1–2 microseconds (or sub-microsecond with `ef_vi`), at the cost of 100% CPU core utilization.",
+    "idealAnswer": "Standard POSIX sockets traverse the Linux kernel network stack: NIC DMA -> interrupt (IRQ) -> softirq (`NET_RX`) -> sk_buff allocation -> TCP/UDP stack -> context switch into userspace via `epoll_wait`/`recv`.\n\nKernel bypass maps the NIC's RX/TX ring buffers directly into userspace virtual memory (`mmap`). A dedicated pinned thread busy-polls the NIC ring in userspace, eliminating system calls, context switches, hardware interrupts, and `sk_buff` copies—cutting network stack latency from ~10–30 microseconds down to ~1–2 microseconds (or sub-microsecond with Solarflare `ef_vi`), at the cost of 100% CPU core utilization.",
     "keyPoints": [
       "Standard kernel path overhead: syscalls, context switches, IRQs, sk_buff copies",
       "Userspace mapping of NIC RX/TX descriptor rings",
@@ -117,7 +143,10 @@
     "topic": "BrainTeasers, Puzzles & Expected Value",
     "subtopic": "Quant Interview Puzzles",
     "difficulty": "Easy",
-    "roles": ["QuantDeveloper"],
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": true,
     "question": "You flip a fair coin repeatedly until you see the pattern `HT` (Heads followed immediately by Tails) vs `HH` (Heads followed immediately by Heads). Which pattern has a shorter expected waiting time, and what are the exact expectations?",
     "idealAnswer": "Let $E[HT]$ and $E[HH]$ be the expected tosses.\n- **For `HT`**: Wait for the first `H` (expected 2 tosses). Once you have `H`, wait for `T` (expected 2 more tosses; every `H` keeps you in the `H` state without losing progress). Thus $E[HT] = 2 + 2 = 4$.\n- **For `HH`**: Wait for the first `H` (2 tosses). From state `H`, with probability $1/2$ you get `H` (1 toss, done), and with probability $1/2$ you get `T` (1 toss, reset all the way to start). So $E_{from H} = 1 + 0.5(0) + 0.5(E[HH])$, and $E[HH] = 2 + E_{from H}$. Solving $E[HH] = 2 + 1 + 0.5 E[HH]$ gives $0.5 E[HH] = 3 \\implies E[HH] = 6$.\n\n`HT` is faster (**4 tosses vs 6 tosses**) because a failure after `H` in `HT` leaves you with `H` (still 1 away), whereas a failure after `H` in `HH` resets you completely.",
     "keyPoints": [
@@ -129,11 +158,1071 @@
   },
   {
     "id": "q9",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll a fair 6-sided die repeatedly until you roll a 6, at which point you stop. Given that every roll prior to the 6 was even (i.e., you never rolled a 1, 3, or 5), what is the expected total number of rolls, including the final 6?",
+    "idealAnswer": "Let N be the total rolls and E be the event that no odd roll occurs before the first 6. For path length n >= 1, P(N = n, E) = (2/6)^(n-1) * (1/6) = (1/6) * (1/3)^(n-1). Summing over n >= 1 (or by symmetry among {1, 3, 5, 6}) gives P(E) = 1/4. Dividing yields P(N = n | E) = (2/3) * (1/3)^(n-1), which is Geometric(p = 2/3), so E[N | E] = 1 / (2/3) = 1.5.",
+    "keyPoints": [
+      "Conditioning on the entire path having no odd rolls tilts the distribution toward shorter paths (so the naive answer 3 is wrong)",
+      "P(E) = 1/4 by geometric series or symmetry among {1, 3, 5, 6}",
+      "Conditional distribution is Geometric(2/3), giving expectation 1.5"
+    ]
+  },
+  {
+    "id": "q10",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll a fair 100-sided die (faces 1 through 100) once for free. After seeing the result, you may either take that dollar amount and stop, or pay $1 to reroll as many times as you want, keeping only your final roll. What is your optimal stopping threshold and the fair value of the game?",
+    "idealAnswer": "Let V be the fair value of the game; after rolling x, you stop iff x >= V - 1. At the optimal integer cutoff t, the expected one-step upside above t cannot exceed $1: (1/100) * sum_{x=t+1}^{100} (x - t) = (100 - t)(101 - t)/200 <= 1. Since 13 * 14 = 182 <= 200 and 14 * 15 = 210 > 200, t = 87. Solving the Bellman equation V = (1309/100) + (86/100)(V - 1) gives (14/100)V = 1223/100, so V = 1223/14 ≈ $87.36 (consistent with stopping at x >= 87).",
+    "keyPoints": [
+      "Lower-bound sanity check: never rerolling already yields $50.50",
+      "Optimal stopping Bellman equation: stop iff x >= V - 1",
+      "Marginal one-step upside (100 - t)(101 - t)/200 <= 1 yields threshold t = 87",
+      "Exact fair value V = 1223/14 ≈ $87.36"
+    ]
+  },
+  {
+    "id": "q11",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "In a lock-free SPSC ring buffer, the producer writes buffer[head] = msg then head.store(next_head, memory_order_relaxed), while the consumer reads head.load(memory_order_relaxed) then buffer[tail]. What failure modes occur on x86-64 vs ARM64, what are the minimum valid memory_order qualifiers, and what instructions does x86-64 emit for them?",
+    "idealAnswer": "On x86-64 (TSO), the hardware does not reorder Store-Store or Load-Load, but the compiler is free under memory_order_relaxed to hoist head.store above buffer[head] = msg or hoist buffer[tail] above head.load, causing torn/stale reads. On ARM64 (weakly ordered), both the compiler and the CPU itself can reorder Store-Store and Load-Load across cores. The minimum valid qualifiers are memory_order_release on the producer store and memory_order_acquire on the consumer load. On x86-64, these emit plain MOV instructions with zero hardware fence instructions (acting purely as compiler barriers), whereas ARM64 emits STLR and LDAR.",
+    "keyPoints": [
+      "x86-64 TSO prevents hardware Store-Store/Load-Load reordering, but relaxed still permits compiler reordering",
+      "ARM64 allows both compiler and hardware Store-Store and Load-Load reordering",
+      "Minimum qualifiers: memory_order_release (store) and memory_order_acquire (load)",
+      "x86-64 emits plain MOV (no MFENCE/LOCK); ARM64 emits STLR/LDAR"
+    ]
+  },
+  {
+    "id": "q12",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "In an SPSC queue where atomic head and tail sit next to each other in the same struct, explain what happens at the MESI cache-coherency level without padding, and why HFT teams on modern Intel x86-64 and Apple Silicon often use alignas(128) instead of alignas(64).",
+    "idealAnswer": "Without padding, head and tail share a cache line (false sharing). When Core 0 writes head, it broadcasts a Read For Ownership (RFO), taking the line into Modified (M) and invalidating (I) Core 1's copy. When Core 1 writes tail, it suffers a cache miss and broadcasts RFO, forcing Core 0 to flush/transfer the line across the interconnect (~50-150 ns stall per ping-pong). Teams pad to 128 bytes because Apple Silicon has native 128-byte cache lines, and Intel x86-64 CPUs have an L2 adjacent cache-line (spatial) prefetcher that pulls 128-byte aligned pairs, which can still induce false sharing across adjacent 64-byte lines.",
+    "keyPoints": [
+      "MESI ping-pong via Read For Ownership (RFO) bouncing the line between Modified (M) and Invalid (I)",
+      "std::hardware_destructive_interference_size / Apple Silicon native 128B cache lines",
+      "Intel x86-64 L2 spatial (adjacent cache-line) prefetcher fetches 128B pairs"
+    ]
+  },
+  {
+    "id": "q13",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Your C++ trading engine runs on a pinned, isolated Linux core (isolcpus) with zero heap allocations on the hot path, yet every few seconds you observe a 40-100 us p99.9 latency spike. Name three distinct OS or hardware causes and the exact Linux mechanism or tool to diagnose or eliminate each.",
+    "idealAnswer": "1) Kernel timer ticks, hardware IRQs, or RCU callbacks hitting the core: eliminate with nohz_full, rcu_nocbs, and /proc/irq/*/smp_affinity; diagnose with perf record -e irq:* or ftrace. 2) Minor page faults, TLB misses, or Transparent Huge Pages (THP) compaction: eliminate with mlockall(MCL_CURRENT | MCL_FUTURE), pre-faulting at startup, explicit MAP_HUGETLB hugepages, and disabling THP; diagnose with perf stat -e page-faults,dTLB-load-misses. 3) CPU C-states/P-states frequency transitions or System Management Interrupts (SMIs): eliminate C-states via intel_idle.max_cstate=0, performance governor, and /dev/cpu_dma_latency; diagnose SMIs with turbostat or hwlatdetect.",
+    "keyPoints": [
+      "Order-of-magnitude awareness: 40-100 us spikes are OS/hardware interrupts or faults, not ~100 ns false sharing",
+      "Kernel ticks/IRQs/RCU -> nohz_full, rcu_nocbs, smp_affinity, perf/ftrace",
+      "Page faults / THP compaction -> mlockall, pre-faulting, explicit hugepages, disable THP",
+      "CPU C-states / SMIs -> max_cstate=0, performance governor, cpu_dma_latency, turbostat/hwlatdetect"
+    ]
+  },
+  {
+    "id": "q14",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Hard",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Design and implement a zero-allocation C++20 LimitOrderBook supporting add_order, O(1) cancel_order, modify_qty (preserving FIFO on decrease, losing priority on increase), and O(1) best_bid()/best_ask() for bounded integer tick prices and fixed MAX_ORDERS.",
+    "idealAnswer": "Pre-allocate a flat OrderNode pool with an intrusive uint32_t free-list (halving pointer footprint vs 64-bit pointers) and zero hot-path heap allocations. Represent each PriceLevel in a flat tick-indexed array using an intrusive doubly linked list (head, tail, total_qty) for strict O(1) append and arbitrary unlink on cancel. Map OrderId to pool index using a direct array (dense IDs) or a pre-allocated flat open-addressing hash table with backward-shift deletion (arbitrary 64-bit IDs). Maintain best_bid and best_ask indices, updating on empty-level cancellation via a 2-level 64-bit hierarchical bitset using C++20 std::countl_zero / std::countr_zero for near-O(1) lookup independent of spread width.",
+    "keyPoints": [
+      "Pre-allocated flat OrderNode pool with intrusive uint32_t free-list (zero hot-path allocations)",
+      "Intrusive doubly linked list per PriceLevel for strict O(1) FIFO append and O(1) cancel",
+      "Flat open-addressing hash table (backward-shift delete) for O(1) arbitrary OrderId lookup",
+      "2-level 64-bit hierarchical bitset with countl_zero/countr_zero for O(1) next best bid/ask on sparse books",
+      "modify_qty decreases in-place (preserves FIFO); increases cancel and re-add (loses FIFO)"
+    ]
+  },
+  {
+    "id": "q15",
+    "topicId": "net-tcp-lowlatency",
+    "topic": "TCP/IP, Epoll & Low-Latency Networking",
+    "subtopic": "Computer Networks",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why do exchanges broadcast L3 market data over UDP multicast instead of TCP? Walk through how a lock-free A/B feed arbitration loop handles a dropped sequence number on Feed A, and what happens if both feeds drop the same packet.",
+    "idealAnswer": "UDP multicast replicates one packet at network switches/routers, providing constant fan-out fairness across all participants without per-subscriber server overhead, TCP ACKs, retransmission stalls, or head-of-line blocking. In A/B arbitration, a single pinned thread polls both Feed A and Feed B sockets (zero locks) while tracking next_seq: drop packets with seq < next_seq (duplicates), apply seq == next_seq and drain any contiguous buffered packets, and park seq > next_seq in a small pre-allocated reorder buffer until the healthy feed fills the gap. If both feeds drop the same sequence number, immediately mark the order book stale (pull/halt quotes), buffer live increments, and trigger TCP replay or snapshot recovery.",
+    "keyPoints": [
+      "Switch/router-level replication gives fair fan-out with no TCP head-of-line blocking or ACK overhead",
+      "Single-threaded polling loop over Feed A and Feed B requires zero locks",
+      "Sequence state handling: seq < next_seq (drop), seq == next_seq (apply + drain), seq > next_seq (buffer)",
+      "Dual-feed drop requires marking the book stale/untradable and invoking TCP replay or snapshot recovery"
+    ]
+  },
+  {
+    "id": "q16",
+    "topicId": "hpc-kernel-bypass",
+    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
+    "subtopic": "High Performance Computing",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "When migrating a Linux trading gateway from epoll sockets to kernel bypass (e.g., Solarflare OpenOnload or DPDK) with busy-polling, name two kernel-stack RX overheads eliminated and the primary operational trade-off of busy-polling.",
+    "idealAnswer": "Kernel bypass eliminates (1) hardware IRQs, NAPI softirqs, and user/kernel syscall context switches (epoll_wait/recvfrom) that pollute L1/L2 caches and TLB, and (2) kernel sk_buff allocations and extra memory copies by having the NIC DMA packets directly into user-space hugepages over PCIe. The primary trade-off of busy-polling is dedicating a pinned CPU core at 100% utilization continuously, increasing power/thermal load and preventing that core from being shared with any other process or OS housekeeping.",
+    "keyPoints": [
+      "Eliminates hardware IRQs/softirqs and user-kernel syscall context switches",
+      "Eliminates kernel sk_buff allocation and kernel-to-user memory copy via direct NIC DMA to user hugepages",
+      "Trade-off: 100% continuous CPU burn on an isolated dedicated core (power, heat, no sharing)"
+    ]
+  },
+  {
+    "id": "q17",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You flip a fair coin repeatedly until you see the consecutive pattern HT. What is the expected number of flips? Is it the same as the expected number of flips to see HH? Give the exact number for HH and explain why they match or differ.",
+    "idealAnswer": "For HT, the expected number of flips is 4: waiting for the first H takes 2 flips on average; once you have H, flipping H keeps you at H while flipping T wins, so waiting for T takes another 2 flips (2 + 2 = 4). For HH, the expected number of flips is 6: after reaching H (2 flips), flipping T resets you completely back to state 0, giving E_H = 1 + 0.5 * E and E = 2 + E_H, which solves to E = 6. They differ because failing on the second flip of HT preserves your prefix (H), whereas failing on the second flip of HH wipes out your progress.",
+    "keyPoints": [
+      "E[HT] = 4 (two independent Geometric(1/2) stages)",
+      "E[HH] = 6 (Markov state equation: E = 2 + E_H, E_H = 1 + 0.5*E)",
+      "Intuition: HT preserves prefix on mismatch (H -> H); HH resets to start on mismatch (H -> T)"
+    ]
+  },
+  {
+    "id": "q18",
+    "topicId": "math-probability",
+    "topic": "Probability Theory & Markov Chains",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A bag holds 10 fair coins and 1 double-headed coin. You draw one coin uniformly at random, flip it 4 times, and observe HHHH. What is the exact probability (as a simplified fraction) that you drew the double-headed coin?",
+    "idealAnswer": "Using the odds form of Bayes' theorem: prior odds (double-headed : fair) are 1 : 10. The likelihood ratio of observing HHHH is 1 : (1/2)^4 = 16 : 1. Multiplying gives posterior odds of (1 * 16) : (10 * 1) = 16 : 10 = 8 : 5. Converting odds to probability yields 8 / (8 + 5) = 8/13 (approximately 61.5%).",
+    "keyPoints": [
+      "Prior probabilities: P(D) = 1/11, P(F) = 10/11 (prior odds 1:10)",
+      "Likelihoods: P(HHHH | D) = 1, P(HHHH | F) = 1/16 (likelihood ratio 16:1)",
+      "Posterior odds 8:5 -> exact probability 8/13 (~61.5%)"
+    ]
+  },
+  {
+    "id": "q19",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "On a hot-path strategy engine, Strategy::on_tick(const Tick&) is a virtual method called millions of times per second. What are the two primary runtime latency costs compared to a non-virtual or CRTP call, and which C++11+ keyword enables compiler devirtualization?",
+    "idealAnswer": "The two primary costs are (1) loss of compile-time inlining, which prevents downstream optimizations like constant propagation and dead-code elimination, and (2) indirect dispatch through the vtable pointer (extra pointer dereference / potential D-cache miss plus indirect branch misprediction in the BTB). The C++11 keyword 'final' (applied to the derived class or overridden method) tells the compiler no further overrides exist, enabling devirtualization and inlining whenever the static type is known.",
+    "keyPoints": [
+      "Cost 1: blocks compile-time inlining and subsequent compiler optimizations",
+      "Cost 2: vtable pointer indirection (cache miss risk) and indirect branch overhead",
+      "C++11 keyword 'final' enables devirtualization when static type is known"
+    ]
+  },
+  {
+    "id": "q20",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Given struct Order { bool is_buy; uint64_t order_id; uint16_t venue_id; uint32_t qty; double price; }; on 64-bit x86-64 Linux, what are sizeof(Order) and alignof(Order) with byte offsets? Reorder the fields to minimize size and state the cache-line bandwidth savings across a dense std::vector<Order>.",
+    "idealAnswer": "alignof(Order) is 8 (largest member alignment). Original offsets: is_buy (0, +7 pad), order_id (8..15), venue_id (16..17, +2 pad), qty (20..23), price (24..31), so sizeof(Order) = 32 bytes. Reordering largest to smallest (order_id, price, qty, venue_id, is_buy) packs fields into bytes 0..22 plus 1 byte of tail padding at offset 23, reducing sizeof(Order) to 24 bytes. Across a dense vector of N orders, this saves 8 * N bytes, cutting memory footprint and cache-line bandwidth by 25% (8 orders fit in 3 cache lines instead of 4).",
+    "keyPoints": [
+      "alignof(Order) = 8; original sizeof(Order) = 32 bytes (9 bytes of internal padding)",
+      "Optimal descending-alignment order: order_id, price, qty, venue_id, is_buy",
+      "Reordered sizeof(Order) = 24 bytes (1 byte tail padding)",
+      "Saves 8 bytes per element (25% reduction in cache-line bandwidth)"
+    ]
+  },
+  {
+    "id": "q21",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "On a dual-socket NUMA server, the NIC sits on Socket 0's PCIe root complex, memory is allocated on Socket 0, and your feed-handler thread is pinned to Socket 1. What hardware penalty occurs, and what Linux command or C API inspects and fixes CPU and memory affinity?",
+    "idealAnswer": "Every memory access and NIC DMA read from Socket 1 must traverse the inter-socket interconnect (Intel UPI / AMD Infinity Fabric) to Socket 0's memory controller and PCIe root complex, adding ~40-80 ns of latency per cache miss and reducing effective memory bandwidth. Inspect NUMA topology with 'numactl --hardware' or 'lscpu' (and PCIe locality via /sys/class/net/<iface>/device/numa_node), and fix placement by pinning both CPU and memory to Socket 0 using 'numactl --cpunodebind=0 --membind=0' or programmatically via pthread_setaffinity_np and libnuma (numa_alloc_onnode / mbind).",
+    "keyPoints": [
+      "Cross-socket memory/DMA traffic traverses UPI/Infinity Fabric (~40-80 ns extra latency per miss)",
+      "Inspect topology with numactl --hardware, lscpu, and /sys/class/net/<iface>/device/numa_node",
+      "Fix placement with numactl --cpunodebind=0 --membind=0 or pthread_setaffinity_np + libnuma/mbind"
+    ]
+  },
+  {
+    "id": "q22",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Implement a lock-free, wait-free C++20 SPSCQueue<T, Capacity> enforcing compile-time power-of-2 Capacity (>= 2), zero heap allocations, minimum valid std::memory_order, and false-sharing protection. Explain how full vs empty is distinguished and why the memory ordering is race-free.",
+    "idealAnswer": "Enforce power-of-2 with static_assert(Capacity >= 2 && (Capacity & (Capacity - 1)) == 0). Separate atomic head and tail onto distinct cache lines using alignas(64) or alignas(128). Use one-slot-empty (holding Capacity - 1 items): empty when head == tail, full when ((tail + 1) & (Capacity - 1)) == head. In try_push, load tail with relaxed, load head with acquire, write buffer[t], then store next_tail with release. In try_pop, load head with relaxed, load tail with acquire, check h == t (not next == t), read buffer[h], then store next_head with release. Acquire-release establishes happens-before between writing/reading buffer slots on both x86-64 and ARM64.",
+    "keyPoints": [
+      "Correct compile-time check with parentheses: static_assert(N >= 2 && (N & (N - 1)) == 0)",
+      "alignas(64) or alignas(128) on head and tail to prevent false sharing",
+      "Empty check in try_pop must test h == tail.load(acquire), not (h + 1) == tail",
+      "Bitmask indexing (idx + 1) & (N - 1) and one-slot-empty capacity of N - 1",
+      "relaxed on own index, acquire on peer index, release on own index update"
+    ]
+  },
+  {
+    "id": "q23",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "An aggressive Buy Limit Order arrives for 500 shares at 100.05 against a resting Ask book with 200 shares at 100.00 and 400 shares at 100.05. What exact fills occur and what remains on the book? Also explain Self-Trade Prevention (STP) and two standard STP modes.",
+    "idealAnswer": "By price-time priority, the incoming Buy 500 @ 100.05 first fills 200 shares at 100.00 (price improvement) and then fills the remaining 300 shares at 100.05. All 500 shares execute, leaving 100 shares resting on the Ask at 100.05 and nothing resting on the Bid. Self-Trade Prevention (STP) blocks a firm's incoming order from matching against its own resting order to prevent illegal wash trading and unnecessary exchange fees. Standard STP modes include Cancel Resting (Oldest), Cancel Aggressor (Newest), Cancel Both, and Decrement and Cancel.",
+    "keyPoints": [
+      "Price-time priority fills 200 @ 100.00 first, then 300 @ 100.05 (500 total filled)",
+      "100 shares remain resting on the Ask at 100.05; zero shares rest on the Bid",
+      "STP prevents wash trading (regulatory compliance) and self-execution fees",
+      "Standard STP modes: Cancel Resting, Cancel Aggressor, Cancel Both, Decrement & Cancel"
+    ]
+  },
+  {
+    "id": "q24",
+    "topicId": "net-tcp-lowlatency",
+    "topic": "TCP/IP, Epoll & Low-Latency Networking",
+    "subtopic": "Computer Networks",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Name one mandatory TCP socket option for an HFT order-entry gateway and the latency mechanism it disables. Also explain why standard NTP is insufficient for measuring tick-to-trade latency across a distributed trading cluster, and what replaces it.",
+    "idealAnswer": "Enable TCP_NODELAY (via setsockopt) to disable Nagle's algorithm, which buffers small outgoing order packets until prior packets are ACKed or an MSS is filled—avoiding 40-200 ms stalls caused by interaction with TCP Delayed ACK. Standard NTP synchronizes clocks in software to millisecond-level accuracy, which is orders of magnitude too coarse to measure microsecond/nanosecond tick-to-trade latency across separate hosts. HFT clusters replace it with PTP (Precision Time Protocol / IEEE 1588) paired with NIC hardware timestamping to achieve sub-microsecond (tens of nanoseconds) synchronization.",
+    "keyPoints": [
+      "TCP_NODELAY disables Nagle's algorithm (avoids 40-200 ms Nagle + Delayed ACK stalls)",
+      "NTP operates in software with ~ms accuracy, swamping microsecond cross-host latency measurements",
+      "PTP (IEEE 1588) + NIC hardware timestamping achieves sub-microsecond / tens-of-nanoseconds sync"
+    ]
+  },
+  {
+    "id": "q25",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You break a stick of length 1 at two independent, uniformly random points X and Y in [0, 1]. What is the exact probability that the three resulting pieces can form a non-degenerate triangle?",
+    "idealAnswer": "By symmetry, assume X < Y (which covers area 1/2 of the unit square). The three piece lengths are X, Y - X, and 1 - Y. They form a triangle iff each piece is strictly less than 1/2: X < 1/2, Y > 1/2, and Y - X < 1/2. In the unit square, these inequalities define a right triangle with vertices (0, 1/2), (1/2, 1/2), and (1/2, 1), whose area is (1/2) * (1/2) * (1/2) = 1/8. Accounting for the symmetric Y < X region doubles the area to 2 * (1/8) = 1/4.",
+    "keyPoints": [
+      "Triangle inequality on a unit stick reduces to every piece having length < 1/2",
+      "For X < Y: X < 1/2, Y > 1/2, and Y - X < 1/2",
+      "Geometric probability in the unit square gives area 1/8 for X < Y, doubled by symmetry to 1/4"
+    ]
+  },
+  {
+    "id": "q26",
+    "topicId": "math-probability",
+    "topic": "Probability Theory & Markov Chains",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You start with $3 and repeatedly bet $1 on a fair coin flip until you either reach $10 or go broke ($0). What is (1) the probability that you reach $10, and (2) the expected number of flips until the game ends?",
+    "idealAnswer": "Let X_t be your bankroll after t flips and tau be the stopping time. Because the game is fair, X_t is a martingale, so E[X_tau] = X_0 = 3. Since X_tau is 10 with probability p and 0 with probability 1 - p, 10p = 3 gives p = 3/10 = 0.3. For the expected duration, X_t^2 - t is also a martingale, so E[X_tau^2 - tau] = X_0^2 = 9. Thus E[tau] = E[X_tau^2] - 9 = (100 * 0.3 + 0 * 0.7) - 9 = 30 - 9 = 21 flips (matching the gambler's ruin formula a * b = 3 * 7 = 21).",
+    "keyPoints": [
+      "Optional Stopping Theorem on martingale X_t gives p = 3 / 10 = 0.3",
+      "Optional Stopping Theorem on martingale X_t^2 - t gives E[tau] = E[X_tau^2] - X_0^2",
+      "E[tau] = 100 * (3/10) - 9 = 21 flips (a * b = 3 * 7)"
+    ]
+  },
+  {
+    "id": "q27",
+    "topicId": "cpp-basics-oop",
+    "topic": "C++ Core, Const & Move Semantics",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A market-data feed handler receives raw bytes in const uint8_t* buf and parses a header via auto* hdr = reinterpret_cast<const WireHeader*>(buf). Why is this Undefined Behavior in C++ even if buf is properly aligned, and what are two standard-compliant, zero-overhead C++20/C++23 ways to deserialize raw bytes into a trivially copyable struct?",
+    "idealAnswer": "Dereferencing reinterpret_cast<const WireHeader*>(buf) violates C++ strict aliasing and object lifetime rules because no WireHeader object was ever created at that address—allowing optimizing compilers to assume pointers do not alias and reorder or eliminate loads/stores. Two zero-overhead, standard-compliant alternatives are: (1) std::memcpy(&hdr, buf, sizeof(WireHeader)) or C++20 std::bit_cast<WireHeader>(...) on a fixed-size byte array, which GCC/Clang optimize down to a single register load (MOV) with no actual function call; and (2) C++23 std::start_lifetime_as<WireHeader>(buf) for implicit-lifetime types (note that std::launder alone does not begin an object's lifetime).",
+    "keyPoints": [
+      "Violates both strict aliasing and C++ object lifetime rules even when alignment holds",
+      "std::memcpy or C++20 std::bit_cast compiles down to zero-overhead register loads",
+      "C++23 std::start_lifetime_as<T> begins lifetime in-place for implicit-lifetime types (std::launder alone does not)"
+    ]
+  },
+  {
+    "id": "q28",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Explain the ABA problem in a lock-free Treiber stack using compare_exchange_weak on a Node* head pointer, and describe two production techniques used in C++ to eliminate it.",
+    "idealAnswer": "In a lock-free stack, Thread 1 reads head = A (with A->next = B) and is preempted before executing CAS(head, A, B). Meanwhile, Thread 2 pops A, pops B, frees/reuses A's memory address for a new node, and pushes that node at address A with A->next = C. Thread 1 resumes, sees head == A, and its CAS succeeds—erroneously setting head to the freed or unrelated node B and corrupting the stack. Two production fixes are: (1) Tagged pointers / double-width CAS (DWCAS), pairing the pointer with a monotonic version counter (via 128-bit CMPXCHG16B on x86-64 or unused upper bits of 48-bit canonical pointers); and (2) Safe Memory Reclamation (SMR) such as Hazard Pointers or Epoch-Based Reclamation (EBR), which defer freeing/reusing A while any thread holds a reference to it.",
+    "keyPoints": [
+      "ABA occurs when head changes A -> B -> A (address reused) so CAS falsely succeeds with stale A->next",
+      "Fix 1: Tagged pointers / monotonic version counter with double-width CAS (CMPXCHG16B)",
+      "Fix 2: Safe Memory Reclamation (Hazard Pointers or Epoch-Based Reclamation) preventing premature address reuse"
+    ]
+  },
+  {
+    "id": "q29",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "In a hot-path tick filter running on unpredictable market data, an if (tick.price > threshold) branch suffers a ~50% misprediction rate. What happens inside a modern out-of-order CPU pipeline on a misprediction, roughly how many cycles does it cost, and how do you eliminate the branch in C++?",
+    "idealAnswer": "When a branch is mispredicted, the CPU must flush its speculative execution pipeline—discarding all in-flight instructions in the Reorder Buffer (ROB) along the wrong path—and restart instruction fetch and decode from the correct target. On modern x86-64/ARM64 cores, this costs roughly 15 to 20 clock cycles (~5-7 ns at 3 GHz). You eliminate the branch by rewriting it branchlessly using a conditional expression that compiles to a conditional move (CMOV), arithmetic/bitmask selection (e.g., mask = -(price > threshold)), or SIMD masked operations, trading control dependency for a deterministic 1-2 cycle data dependency.",
+    "keyPoints": [
+      "Misprediction forces a speculative pipeline / ROB flush and front-end restart",
+      "Typical penalty is ~15-20 clock cycles (~5-7 ns on a 3 GHz core)",
+      "Replace control dependency with data dependency via CMOV, bitmask arithmetic, or SIMD masks"
+    ]
+  },
+  {
+    "id": "q30",
+    "topicId": "dsa-rolling-streaming",
+    "topic": "Streaming Windows, Heaps & Tries",
+    "subtopic": "Algorithms & Data Structures",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Exchanges enforce strict order-rate limits (e.g., at most K orders in any W-nanosecond sliding window). Design and implement a zero-allocation, O(1) C++20 SlidingWindowThrottle<K> supporting bool allow(uint64_t now_ns) noexcept that enforces an exact sliding window without fixed-window boundary bursts.",
+    "idealAnswer": "Store a fixed-size circular array uint64_t timestamps_[K] initialized to 0, a write cursor size_t idx_ = 0, and a count (or compare against 0 before K orders are sent). Because accepted timestamps are monotonic, timestamps_[idx_] always holds the oldest of the last K accepted orders. On allow(now_ns): if count_ == K and (now_ns - timestamps_[idx_] < window_ns), return false. Otherwise, write timestamps_[idx_] = now_ns, advance idx_ = (idx_ + 1) % K (or & (K - 1) if K is a power of 2), increment count_ up to K, and return true. This achieves strict O(1) time, O(K) cache-friendly contiguous storage, zero heap allocations, and exact sliding-window enforcement.",
+    "keyPoints": [
+      "Fixed-capacity circular buffer of K uint64_t timestamps with zero heap allocations",
+      "timestamps_[idx_] always references the oldest of the last K accepted orders in O(1)",
+      "Rejects iff count == K and (now_ns - timestamps_[idx_] < window_ns); prevents fixed-bucket boundary bursts",
+      "Bitmask wrap (idx_ + 1) & (K - 1) when K is a compile-time power of 2"
+    ]
+  },
+  {
+    "id": "q31",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Compare IOC (Immediate-or-Cancel), FOK (Fill-or-Kill), and Post-Only limit orders. Why does a market maker quoting inside a tight spread rely heavily on Post-Only orders to control both exchange fees and adverse selection?",
+    "idealAnswer": "An IOC order executes immediately for whatever quantity is available at its limit price or better and cancels any unfilled remainder (never rests). A FOK order executes immediately only if the entire order quantity can be filled at its limit price or better; otherwise the entire order is cancelled with no partial fills. A Post-Only order guarantees it will only rest passively on the book—if it would cross the spread and take liquidity, the exchange rejects (or reprices) it. Market makers rely on Post-Only so that if the market moves mid-flight, they do not accidentally cross the spread, pay taker fees instead of earning maker rebates, and get filled by toxic/informed flow (adverse selection).",
+    "keyPoints": [
+      "IOC: immediate partial or full fill, cancels remainder, never rests",
+      "FOK: immediate full fill or total cancellation, no partial fills",
+      "Post-Only: passive liquidity only; rejects/reprices if it would cross the spread",
+      "Protects market makers from taker fees (preserves maker rebates) and mid-flight adverse selection"
+    ]
+  },
+  {
+    "id": "q32",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A trading engine must log every tick and order for compliance and replay without adding microsecond jitter to the hot path. Why must you never call write() or std::ofstream on the trading thread, and how do you architect a non-blocking asynchronous logger using shared memory and an SPSC ring buffer?",
+    "idealAnswer": "Calling write() or std::ofstream directly on the trading thread invokes syscalls, kernel VFS/page-cache locks, and potential disk-flush stalls that cause tens of microseconds to milliseconds of tail latency—and string formatting (snprintf) burns hundreds of cycles. Instead, the hot thread copies a compact, trivially copyable binary log struct (containing rdtsc/monotonic timestamp and raw integer fields, zero formatting) into a cache-line-padded SPSC ring buffer allocated in hugepage-backed shared memory (shm_open + mmap). A separate low-priority logger process pinned to a housekeeping core drains the ring buffer, formats text off the critical path, and writes sequentially to disk—preserving unflushed records in /dev/shm even if the trading process crashes.",
+    "keyPoints": [
+      "Direct write()/ofstream causes syscalls, kernel page-cache/VFS locks, disk-flush jitter, and formatting overhead",
+      "Hot thread pushes raw fixed-size binary structs (with rdtsc/monotonic timestamp, no string formatting) into an SPSC ring buffer",
+      "Backed by shared memory (shm_open + mmap) drained by a separate process on a housekeeping core",
+      "Survives trading-process crashes because buffered records remain intact in shared memory"
+    ]
+  },
+  {
+    "id": "q33",
+    "topicId": "math-statistics",
+    "topic": "Applied Statistics & Hypothesis Testing",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You draw n independent samples U_1, ..., U_n ~ Uniform(0, 1). What are E[max(U_1, ..., U_n)] and E[min(U_1, ..., U_n)]? Prove the result both by CDF integration and by a one-line symmetry argument.",
+    "idealAnswer": "For the maximum M = max(U_1, ..., U_n), the CDF is F_M(x) = P(all U_i <= x) = x^n for x in [0, 1], giving PDF f_M(x) = n * x^(n-1). Integrating yields E[M] = integral_0^1 n * x^n dx = n / (n + 1). By symmetry (1 - U_i is also Uniform(0, 1)), E[min] = 1 - n / (n + 1) = 1 / (n + 1). One-line symmetry proof: n random points divide [0, 1] into n + 1 exchangeable segments of equal expected length 1 / (n + 1), so the k-th order statistic has expectation k / (n + 1).",
+    "keyPoints": [
+      "CDF of max is F(x) = x^n, PDF is n * x^(n-1), yielding E[max] = n / (n + 1)",
+      "E[min] = 1 / (n + 1) by symmetry",
+      "Exchangeable-segments symmetry proof: n points split [0, 1] into n + 1 equal-expectation gaps of 1 / (n + 1)"
+    ]
+  },
+  {
+    "id": "q34",
+    "topicId": "math-probability",
+    "topic": "Probability Theory & Markov Chains",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Hard",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll a fair 6-sided die repeatedly until every face (1 through 6) has appeared at least once. What is the exact expected number of rolls?",
+    "idealAnswer": "Decompose the total rolls into 6 independent geometric waiting times (Coupon Collector problem). After seeing k distinct faces (for k = 0, 1, ..., 5), the probability of rolling an unseen face is (6 - k) / 6, so the expected number of rolls to see the next new face is 6 / (6 - k). By linearity of expectation, E[N] = 6 * (1/6 + 1/5 + 1/4 + 1/3 + 1/2 + 1) = 1 + 1.2 + 1.5 + 2 + 3 + 6 = 14.7 rolls (147/10).",
+    "keyPoints": [
+      "Linearity of expectation over 6 geometric stages with success probability (6 - k) / 6",
+      "Expected rolls = 6 * H_6 = 6 * (1 + 1/2 + 1/3 + 1/4 + 1/5 + 1/6)",
+      "Exact answer is 147/10 = 14.7 rolls"
+    ]
+  },
+  {
+    "id": "q35",
+    "topicId": "cpp-basics-oop",
+    "topic": "C++ Core, Const & Move Semantics",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A developer writes: Order make_order() { Order o{}; /* populate */ return std::move(o); } believing std::move speeds up the return. Why is this a pessimizing move in C++17/C++20, and what happens if you write return o; instead?",
+    "idealAnswer": "Writing return o; allows Named Return Value Optimization (NRVO), where the compiler constructs o directly in the caller's return slot with zero copies and zero moves—and even when NRVO cannot apply, the C++ standard already treats returning a local automatic variable as an implicit move. Writing return std::move(o); changes the return expression's type to an rvalue reference (Order&&), which explicitly disqualifies NRVO and forces a move constructor call (or a copy if Order is non-movable).",
+    "keyPoints": [
+      "return o; enables NRVO (zero-copy, zero-move construction directly in caller's stack frame)",
+      "Even without NRVO, C++ automatically performs implicit move on local variables in return statements",
+      "return std::move(o); disables NRVO because the expression is no longer the name of a local variable, forcing a move/copy"
+    ]
+  },
+  {
+    "id": "q36",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "How does a Seqlock allow a single feed-handler writer to publish updated TopOfBook structs to multiple lock-free strategy readers without writer contention? Walk through the sequence-counter protocol and state the C++ memory-model caveat on the payload.",
+    "idealAnswer": "A Seqlock pairs a payload with an atomic uint64_t seq initialized to 0 (even). The writer increments seq to odd (relaxed/release + release fence), writes the TopOfBook fields, then increments seq to even with memory_order_release. Each reader spins until seq1 = seq.load(memory_order_acquire) is even, copies the payload, executes std::atomic_thread_fence(memory_order_acquire), and reloads seq2 = seq.load(memory_order_relaxed); if seq1 != seq2, a concurrent write occurred and the reader retries. Caveat: the payload must be trivially copyable with no pointer dereferences that could crash on a torn read, and to avoid formal C++20 data-race UB, payload words should be stored/loaded via std::atomic with memory_order_relaxed.",
+    "keyPoints": [
+      "Even sequence number = stable; odd sequence number = write in progress",
+      "Writer: increment seq to odd -> write payload -> store even seq with memory_order_release",
+      "Reader: load even seq1 (acquire) -> copy payload -> acquire fence -> reload seq2; retry if seq1 != seq2",
+      "Payload must be trivially copyable and use relaxed atomic loads/stores to avoid formal C++ data-race UB"
+    ]
+  },
+  {
+    "id": "q37",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Your HFT order-book engine pre-allocates a 4 GB memory pool using standard 4 KB pages and accesses nodes randomly. Explain why dTLB misses hurt latency, what happens on an x86-64 TLB miss, and how 2 MB or 1 GB hugepages (MAP_HUGETLB) solve it.",
+    "idealAnswer": "A modern CPU's L1 dTLB holds ~64 entries and L2 STLB holds ~1024-2048 entries. With 4 KB pages, the entire L2 STLB covers only ~4-8 MB of virtual address space, so random accesses across 4 GB miss the TLB constantly. Each dTLB miss triggers a hardware 4-level page-table walk (PML4 -> PDPT -> PD -> PT), requiring up to 4 dependent memory reads (~20-100+ cycles when page-table entries miss L1/L2). Allocating the pool with 2 MB hugepages (MAP_HUGETLB) increases TLB reach by 512x (1024 entries cover 2 GB) and shortens the page walk to 3 levels (or 2 levels for 1 GB pages), eliminating virtually all dTLB misses.",
+    "keyPoints": [
+      "4 KB pages limit L2 STLB reach to ~4-8 MB, causing frequent dTLB misses on multi-GB random access",
+      "x86-64 TLB miss triggers a 4-level hardware page-table walk (up to 4 dependent memory accesses)",
+      "2 MB hugepages (MAP_HUGETLB) expand TLB coverage 512x and reduce walk depth (2 levels for 1 GB pages)"
+    ]
+  },
+  {
+    "id": "q38",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Hard",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why is std::unordered_map banned on HFT hot paths? Explain how to design a zero-allocation flat open-addressing hash map (uint64_t -> uint32_t, linear probing, power-of-2 capacity) that uses backward-shift deletion instead of tombstones.",
+    "idealAnswer": "std::unordered_map uses separate chaining with per-node heap allocations (new/delete) and pointer chasing across scattered cache lines. A flat open-addressing map stores {key, value} pairs in a single pre-allocated contiguous power-of-2 array (sized >= 2x max entries to keep load factor <= 0.5) using an EMPTY_KEY sentinel and bitmask indexing (h & mask). Instead of leaving tombstones that degrade probe chains over millions of order cancels, backward-shift deletion erases slot i and scans subsequent occupied slots j = (i + 1) & mask: whenever j's home bucket home = hash(key[j]) & mask lies cyclically at or before i (i.e., ((j - home) & mask) >= ((j - i) & mask)), move slot j into slot i and set i = j, stopping at the first EMPTY_KEY slot.",
+    "keyPoints": [
+      "std::unordered_map does per-node heap allocations and pointer chasing (poor cache locality)",
+      "Pre-allocated power-of-2 contiguous array with load factor <= 0.5 and bitmask probing",
+      "Tombstones accumulate and degrade lookup latency in high-churn order books",
+      "Backward-shift deletion pulls displaced elements back into the gap while preserving linear-probing invariants"
+    ]
+  },
+  {
+    "id": "q39",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Contrast Price-Time Priority (FIFO) matching with Pro-Rata matching. How does Pro-Rata change optimal quoting strategy and risk management for an HFT market maker?",
+    "idealAnswer": "Under FIFO (Price-Time Priority, e.g., equities and E-mini S&P 500), resting orders at the best price fill strictly in arrival order, making latency and queue position paramount. Under Pro-Rata (e.g., short-term interest rate futures like SOFR), incoming aggressive volume is split across all resting orders at the best price proportionally to displayed size (order_qty / total_level_qty, often with a top-order or minimum allocation). This shifts the game from pure speed to a size arms race—market makers intentionally over-quote larger size than they want to hold in order to win a meaningful fill share, and must instantly cancel the remaining unfilled size after a partial fill to avoid getting run over by adverse selection.",
+    "keyPoints": [
+      "FIFO fills strictly by arrival time at a price level -> rewards speed and queue priority",
+      "Pro-Rata allocates fills proportionally to displayed order size -> incentivizes over-quoting",
+      "Risk management under Pro-Rata requires ultra-fast cancel of residual size after partial fills to limit adverse selection"
+    ]
+  },
+  {
+    "id": "q40",
+    "topicId": "net-tcp-lowlatency",
+    "topic": "TCP/IP, Epoll & Low-Latency Networking",
+    "subtopic": "Computer Networks",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Explain how TCP Delayed ACK interacts with Nagle's algorithm to cause ~40 ms latency spikes on Linux, what TCP_QUICKACK does (including its Linux-specific gotcha), and what happens if a feed handler falls behind draining a UDP multicast socket's SO_RCVBUF.",
+    "idealAnswer": "TCP Delayed ACK holds back ACKs for up to ~40 ms on Linux hoping to piggyback them on reverse traffic. If the sender has Nagle's algorithm enabled and sends two small writes before reading, the sender stalls waiting for the ACK while the receiver stalls waiting for more data—causing a 40 ms pause. Setting TCP_QUICKACK forces immediate ACKs, but on Linux it is not sticky: the kernel automatically resets it during normal TCP state transitions, so the application must re-apply setsockopt(TCP_QUICKACK) after recv(). On a UDP multicast socket, if the application cannot drain SO_RCVBUF fast enough, the kernel silently drops incoming packets (incrementing receive-buffer drop counters in netstat -su / /proc/net/udp), triggering market-data sequence gaps.",
+    "keyPoints": [
+      "Delayed ACK (~40 ms on Linux) + Nagle's algorithm creates write-write-read stalls",
+      "TCP_QUICKACK disables Delayed ACK but is non-sticky on Linux and must be re-set after recv()",
+      "UDP SO_RCVBUF overflow causes silent kernel packet drops and market-data sequence gaps (increase SO_RCVBUF / rmem_max and monitor /proc/net/udp)"
+    ]
+  },
+  {
+    "id": "q41",
+    "topicId": "math-probability",
+    "topic": "Probability Theory & Markov Chains",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll two fair 6-sided dice. Given that the sum of the two dice is 8, what is the probability that at least one of the dice shows a 3?",
+    "idealAnswer": "List all equally likely ordered pairs (d1, d2) that sum to 8: (2, 6), (3, 5), (4, 4), (5, 3), and (6, 2)—a total of 5 outcomes. Exactly 2 of these outcomes contain at least one 3: (3, 5) and (5, 3). Therefore, the conditional probability is 2/5 (0.4).",
+    "keyPoints": [
+      "Ordered sample space for sum = 8 has 5 equally likely pairs: (2,6), (3,5), (4,4), (5,3), (6,2)",
+      "Favorable pairs containing a 3 are (3,5) and (5,3) (2 outcomes)",
+      "Exact conditional probability is 2/5 = 0.4"
+    ]
+  },
+  {
+    "id": "q42",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A standard 52-card deck is shuffled uniformly at random and you deal 13 cards without replacement. What is the expected number of Aces among those 13 cards?",
+    "idealAnswer": "Use indicator random variables and linearity of expectation (which holds even without independence). For each of the 4 Aces, let I_j = 1 if Ace j lands among the first 13 cards and 0 otherwise. By symmetry, P(I_j = 1) = 13/52 = 1/4. Summing across all 4 Aces gives E[Aces] = 4 * (1/4) = 1.",
+    "keyPoints": [
+      "Linearity of expectation applies even though draws without replacement are dependent",
+      "Each of the 4 Aces has probability 13/52 = 1/4 of appearing in the first 13 cards",
+      "Expected number of Aces = 4 * (1/4) = 1"
+    ]
+  },
+  {
+    "id": "q43",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why is std::vector::push_back amortized O(1) rather than worst-case O(1), what happens to existing pointers and iterators on reallocation, and how does reserve() help on a trading hot path?",
+    "idealAnswer": "When size reaches capacity, std::vector allocates a larger contiguous buffer (typically 1.5x or 2x capacity), moves/copies all N existing elements in O(N) time, and frees the old buffer—invalidating all existing pointers, references, and iterators. Because capacity grows geometrically, total element moves across N pushes stay below 2N, making push_back amortized O(1) but worst-case O(N). Calling reserve(max_size) at startup pre-allocates the buffer so hot-path push_back calls avoid unpredictable heap allocations, copies, and pointer invalidation.",
+    "keyPoints": [
+      "Geometric growth (1.5x/2x) gives amortized O(1) push_back, but individual reallocations are O(N)",
+      "Reallocation invalidates all pointers, references, and iterators to vector elements",
+      "Calling reserve() at startup eliminates hot-path heap allocations and latency spikes"
+    ]
+  },
+  {
+    "id": "q44",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why is stack allocation much faster than heap allocation (new/malloc), and why do low-latency C++ teams prefer std::unique_ptr (or value semantics) over std::shared_ptr on hot paths?",
+    "idealAnswer": "Stack allocation simply adjusts the CPU stack pointer register in a single instruction with zero locking and hot L1 cache locality, whereas heap allocation searches allocator free-lists, may contend on locks, risks fragmentation, or invokes OS syscalls (brk/mmap). std::unique_ptr has zero runtime overhead (same size and speed as a raw pointer with exclusive ownership), whereas std::shared_ptr is twice the size (object pointer + control block pointer) and performs atomic reference-count increments/decrements on every copy and destruction, causing cross-core cache-line contention.",
+    "keyPoints": [
+      "Stack allocation is a single stack-pointer adjustment with warm L1 locality",
+      "Heap allocation adds allocator overhead, potential locks, fragmentation, and syscalls",
+      "std::unique_ptr has zero overhead; std::shared_ptr adds control-block allocation and atomic ref-count operations"
+    ]
+  },
+  {
+    "id": "q45",
+    "topicId": "cpp-memory-cache",
+    "topic": "CPU Cache, False Sharing & Allocators",
+    "subtopic": "Computer Architecture & Memory",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Given a large N x N 2D array of doubles stored contiguously in C++, why is row-wise traversal (for i, for j: a[i][j]) dramatically faster than column-wise traversal (for j, for i: a[i][j])?",
+    "idealAnswer": "C++ stores 2D arrays in row-major order, so adjacent elements a[i][j] and a[i][j+1] sit next to each other in memory. Row-wise traversal exploits spatial locality—one 64-byte cache line holds 8 consecutive doubles (1 miss per 8 accesses) and lets the CPU's hardware prefetcher stream upcoming lines into L1 cache ahead of time. Column-wise traversal strides by N * 8 bytes per step, missing L1/L2 cache on nearly every access and defeating hardware prefetching.",
+    "keyPoints": [
+      "C++ uses row-major layout: a[i][j] and a[i][j+1] are contiguous in memory",
+      "Row-wise iteration gets 8 doubles per 64-byte cache line and activates the hardware prefetcher",
+      "Column-wise iteration strides by N * sizeof(double), causing frequent cache misses"
+    ]
+  },
+  {
+    "id": "q46",
+    "topicId": "dsa-rolling-streaming",
+    "topic": "Streaming Windows, Heaps & Tries",
+    "subtopic": "Algorithms & Data Structures",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Design a zero-allocation C++20 MovingAverage<W> class supporting double add(double price) noexcept that returns the exact mean of the last W prices in strict O(1) time. Also mention one floating-point caveat over millions of ticks.",
+    "idealAnswer": "Maintain a fixed-size circular array double buf_[W]{}, double running_sum_ = 0.0, size_t idx_ = 0, and size_t count_ = 0. On add(price): if count_ == W, subtract buf_[idx_] from running_sum_; otherwise increment count_. Write buf_[idx_] = price, add price to running_sum_, advance idx_ = (idx_ + 1) % W (or bitmask if W is a power of 2), and return running_sum_ / count_. Caveat: repeated floating-point addition and subtraction accumulates rounding drift over millions of ticks; avoid this by storing integer fixed-point ticks (int64_t) or periodically recomputing running_sum_ directly from buf_.",
+    "keyPoints": [
+      "Fixed-size circular buffer of W elements with zero heap allocations",
+      "O(1) update: subtract evicted oldest element, add new element, divide by count",
+      "Floating-point caveat: cumulative rounding drift over millions of ticks (solve with int64_t fixed-point ticks or periodic recompute)"
+    ]
+  },
+  {
+    "id": "q47",
+    "topicId": "fin-market-microstructure",
+    "topic": "Market Microstructure & Order Books",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Define Best Bid, Best Ask, Bid-Ask Spread, and Mid-Price. What is the core trade-off between sending a Market Order versus a Limit Order when you need to buy 100 shares?",
+    "idealAnswer": "Best Bid is the highest price currently offered by a resting buyer; Best Ask is the lowest price offered by a resting seller. Bid-Ask Spread = Best Ask - Best Bid, and Mid-Price = (Best Bid + Best Ask) / 2. A Market Order prioritizes execution certainty—it fills immediately against resting asks, but sacrifices price certainty by crossing the spread and risking slippage if it walks multiple price levels. A Limit Order guarantees you will not pay more than your limit price, but carries execution risk (it may remain unfilled if the market moves away).",
+    "keyPoints": [
+      "Best Bid = highest resting buy price; Best Ask = lowest resting sell price",
+      "Spread = Best Ask - Best Bid; Mid-Price = (Best Bid + Best Ask) / 2",
+      "Market order: immediate execution certainty, but pays spread and risks slippage",
+      "Limit order: strict price protection, but risks non-execution (adverse/fill risk)"
+    ]
+  },
+  {
+    "id": "q48",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Compare a process and a thread in Linux (what is shared vs private), and explain why UDP has lower setup and per-packet overhead than TCP.",
+    "idealAnswer": "Threads in the same Linux process share the virtual address space (heap, globals, code, and open file descriptors), while each thread has its own stack, CPU registers, program counter, and thread-local storage. Processes have isolated virtual address spaces, requiring IPC (e.g., shared memory or pipes) to share data and incurring heavier context switches (address-space/TLB overhead). For networking, TCP requires a 3-way handshake (SYN, SYN-ACK, ACK) before sending data plus sequence tracking, ACKs, congestion/flow control, and retransmissions with a 20+ byte header, whereas UDP is connectionless with an 8-byte header and transmits datagrams immediately with no handshake or retransmission stalls.",
+    "keyPoints": [
+      "Threads share virtual address space (heap, globals, FDs) and keep private stacks, registers, and PC",
+      "Processes have isolated address spaces (heavier context switch, need IPC like shared memory)",
+      "TCP adds 3-way handshake, 20+ byte header, ACKs, flow/congestion control, and retransmissions",
+      "UDP is connectionless with an 8-byte header and zero handshake or retransmission delay"
+    ]
+  },
+  {
+    "id": "q49",
+    "topicId": "math-probability",
+    "topic": "Probability Theory & Markov Chains",
+    "subtopic": "Mathematics (Quant Foundations)",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll a fair 6-sided die 4 times. What is the exact probability of rolling at least one 6, and is it greater than or less than 50%?",
+    "idealAnswer": "Compute the complement: the probability of rolling no 6s in 4 independent rolls is (5/6)^4 = 625/1296 ≈ 48.23%. Therefore, the probability of rolling at least one 6 is 1 - 625/1296 = 671/1296 ≈ 51.77%, which is slightly greater than 50%.",
+    "keyPoints": [
+      "Use complementary probability: P(at least one 6) = 1 - P(no 6s)",
+      "P(no 6s in 4 rolls) = (5/6)^4 = 625/1296",
+      "Exact answer is 671/1296 ≈ 51.77% (greater than 50%)"
+    ]
+  },
+  {
+    "id": "q50",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "You roll two fair 6-sided dice and receive a payout in dollars equal to max(D1, D2). What is the exact expected value of this game?",
+    "idealAnswer": "For each face k in {1..6}, P(max <= k) = (k/6)^2, so P(max = k) = (k^2 - (k-1)^2) / 36 = (2k - 1) / 36 (giving counts 1, 3, 5, 7, 9, 11 for k = 1..6). Taking the weighted sum: E[max] = (1*1 + 2*3 + 3*5 + 4*7 + 5*9 + 6*11) / 36 = (1 + 6 + 15 + 28 + 45 + 66) / 36 = 161/36 ≈ $4.47.",
+    "keyPoints": [
+      "CDF method: P(max = k) = (k^2 - (k-1)^2) / 36 = (2k - 1) / 36",
+      "Weighted sum across k = 1..6 equals 161/36",
+      "Expected payout is 161/36 ≈ $4.47 (sanity check: strictly above single-die mean 3.5)"
+    ]
+  },
+  {
+    "id": "q51",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Compare std::map, std::unordered_map, and a sorted std::vector (with std::lower_bound) for a small lookup table of ~50-200 instrument IDs that is read millions of times per second and rarely modified. Which wins in low-latency C++ and why?",
+    "idealAnswer": "A sorted std::vector wins decisively. Both std::map (red-black tree) and std::unordered_map (chained hash buckets) allocate individual nodes on the heap, causing pointer chasing and cache misses across non-contiguous memory. A sorted std::vector of 50-200 small entries is contiguous and fits entirely inside L1 cache (~1-3 KB), so binary search (or even a linear/SIMD scan) executes in a handful of L1 cache hits with zero heap allocations and minimal branch overhead.",
+    "keyPoints": [
+      "Sorted std::vector wins for small, read-heavy lookup tables",
+      "std::map and std::unordered_map suffer from per-node heap allocations and pointer chasing",
+      "Contiguous storage keeps the entire 50-200 element table resident in L1 cache"
+    ]
+  },
+  {
+    "id": "q52",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Explain the difference between const, constexpr, and C++20 consteval, and give one concrete HFT use case where constexpr eliminates runtime latency.",
+    "idealAnswer": "const only guarantees a value will not be modified after initialization (which may happen at runtime). constexpr indicates a variable or function can be evaluated at compile time when given constant-expression inputs, but a constexpr function can still run at runtime with runtime arguments. C++20 consteval defines an immediate function that is guaranteed to execute strictly at compile time (producing a compile error otherwise). In HFT, constexpr/consteval is used to precompute static lookup tables—such as powers-of-10 scaling factors for FIX price parsing, CRC checksum tables, or protocol bitmasks—replacing runtime arithmetic with single L1 table lookups.",
+    "keyPoints": [
+      "const = runtime immutability; constexpr = compile-time eligible; consteval (C++20) = strictly compile-time",
+      "Concrete HFT use case: compile-time lookup tables (powers of 10 for FIX parsing, CRC tables, protocol masks)",
+      "Shifts computation from the hot path to compilation time with zero runtime overhead"
+    ]
+  },
+  {
+    "id": "q53",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Compare std::mutex, a user-space spinlock (std::atomic_flag), and lock-free atomics in a low-latency system. When is a spinlock actually worse than std::mutex?",
+    "idealAnswer": "std::mutex puts contending threads to sleep via a kernel futex syscall, which saves CPU but introduces microsecond-scale wake-up jitter. A spinlock busy-waits in user space (using CPU pause/yield hints like _mm_pause), achieving nanosecond latency for ultra-short, uncontended critical sections on dedicated cores. Lock-free atomics avoid mutual exclusion altogether so no thread can stall another. A spinlock becomes worse than std::mutex when the critical section is long, contention is high, or cores are oversubscribed: if the OS preempts the thread holding the spinlock, waiting threads burn 100% CPU spinning until the lock holder is rescheduled (lock-holder preemption / priority inversion).",
+    "keyPoints": [
+      "std::mutex sleeps via futex syscall (microsecond wake-up jitter); spinlock busy-waits in user space (nanoseconds on dedicated cores)",
+      "Lock-free atomics avoid mutual exclusion and blocking entirely",
+      "Spinlocks degrade severely under long critical sections, high contention, or CPU oversubscription (lock-holder preemption)"
+    ]
+  },
+  {
+    "id": "q54",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "FIX protocol messages encode prices and quantities as ASCII digits (e.g., \"12345\"). Why are std::stoi and std::stringstream avoided on the hot path, and how do you write a zero-allocation, noexcept fast uint64_t parser in C++?",
+    "idealAnswer": "std::stoi requires a null-terminated std::string (risking heap allocation), consults global locale state, and throws C++ exceptions on error; std::stringstream adds even heavier heap allocations, virtual calls, and locale locks. On the hot path, either use C++17 std::from_chars (non-allocating, locale-independent, noexcept) or a tight manual loop over (const char* ptr, size_t len): initialize uint64_t val = 0; for each byte c, validate unsigned(c - '0') <= 9 (if untrusted) and update val = val * 10 + (c - '0').",
+    "keyPoints": [
+      "Avoid std::stoi / std::stringstream due to heap allocations, locale overhead, virtual dispatch, and exceptions",
+      "Use C++17 std::from_chars or a tight manual val = val * 10 + (c - '0') loop",
+      "Operates directly on (const char*, size_t) / std::string_view with zero allocations and noexcept"
+    ]
+  },
+  {
+    "id": "q55",
+    "topicId": "ai-rl-execution",
+    "topic": "RL, Optimal Execution & Market Making",
+    "subtopic": "Algorithmic Trading & RL",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Define VWAP and TWAP, and explain why an institutional trading desk slices a large 500,000-share parent order into smaller child orders instead of sending a single market order.",
+    "idealAnswer": "VWAP (Volume-Weighted Average Price) is sum(P_i * V_i) / sum(V_i), weighting trade prices by traded volume, whereas TWAP (Time-Weighted Average Price) weights prices equally across fixed time intervals. Sending 500,000 shares as a single market order would sweep through multiple levels of the order book (severe immediate slippage) and signal massive directional demand to the market (information leakage / permanent market impact), causing market makers to pull liquidity and reprice adversely. Slicing into smaller child orders across time (TWAP) or along the historical intraday volume curve (VWAP) disguises intent and minimizes execution cost.",
+    "keyPoints": [
+      "VWAP = sum(price * volume) / sum(volume); TWAP = equal-weighted average price over time intervals",
+      "Single large market order causes deep book-walking slippage and information leakage",
+      "Order slicing (TWAP/VWAP) reduces temporary and permanent market impact"
+    ]
+  },
+  {
+    "id": "q56",
+    "topicId": "net-tcp-lowlatency",
+    "topic": "TCP/IP, Epoll & Low-Latency Networking",
+    "subtopic": "Computer Networks",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why does Linux epoll outperform select and poll when monitoring thousands of sockets, and what is the difference between Level-Triggered (LT) and Edge-Triggered (ET / EPOLLET) modes?",
+    "idealAnswer": "select (capped at FD_SETSIZE = 1024) and poll are O(N) per invocation: they copy the full FD set from user space to kernel space and linearly scan every FD even if only one is active. epoll stores the watched FDs in a kernel red-black tree and maintains an internal ready list, so epoll_wait returns only active FDs in O(K) time (where K is the number of ready FDs). In Level-Triggered (LT) mode, epoll_wait repeatedly notifies you as long as unread bytes remain in the socket buffer. In Edge-Triggered (ET) mode, epoll_wait notifies only once when new data arrives, so you must use non-blocking sockets and drain recv() in a loop until EAGAIN/EWOULDBLOCK.",
+    "keyPoints": [
+      "select/poll are O(N) per call and copy the full FD list each time (select also capped at 1024 FDs)",
+      "epoll is O(K) over ready FDs using a kernel RB-tree and ready list",
+      "Level-Triggered notifies while data remains buffered; Edge-Triggered (EPOLLET) notifies only on state transition and requires non-blocking sockets drained until EAGAIN"
+    ]
+  },
+  {
+    "id": "q57",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "100 passengers board a 100-seat airplane one by one. Passenger #1 loses their ticket and picks a uniformly random seat. Every subsequent passenger sits in their assigned seat if free, or a uniformly random unoccupied seat otherwise. What is the exact probability that Passenger #100 gets their own assigned seat?",
+    "idealAnswer": "The probability is exactly 1/2 (for any N >= 2). Whenever a displaced passenger picks a random open seat before either seat #1 or seat #100 has been taken, seats #1 and #100 are completely symmetric. If someone picks seat #1 first, all remaining passengers (including #100) get their own seats; if someone picks seat #100 first, Passenger #100 cannot get seat #100. Because both events are equally likely to happen first, P(Passenger #100 gets seat #100) = 1/2.",
+    "keyPoints": [
+      "Seats #1 and #100 are completely symmetric until one of them is chosen",
+      "Choosing seat #1 first guarantees Passenger #100 gets seat #100; choosing seat #100 first guarantees they do not",
+      "Exact probability is 1/2, independent of N (for all N >= 2)"
+    ]
+  },
+  {
+    "id": "q58",
+    "topicId": "quant-brainteasers",
+    "topic": "BrainTeasers, Puzzles & Expected Value",
+    "subtopic": "Quant Interview Puzzles",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "N traders throw their ID badges into a bowl and each draws one uniformly at random. What is the expected number of traders who draw their own badge back, and how does this answer depend on N?",
+    "idealAnswer": "Define indicator random variable I_k = 1 if trader k draws their own badge and 0 otherwise (for k = 1..N). By symmetry, P(I_k = 1) = 1/N. By linearity of expectation (which does not require independence), E[sum_{k=1}^N I_k] = sum_{k=1}^N E[I_k] = N * (1/N) = 1. The expected number of fixed points is always 1, completely independent of N (for all N >= 1).",
+    "keyPoints": [
+      "Use indicator variables I_k for each trader getting their own badge",
+      "P(I_k = 1) = 1/N by symmetry",
+      "Linearity of expectation yields N * (1/N) = 1, independent of N"
+    ]
+  },
+  {
+    "id": "q59",
+    "topicId": "cpp-basics-oop",
+    "topic": "C++ Core, Const & Move Semantics",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why should a custom C++ class mark its move constructor noexcept when stored inside a std::vector, and what happens silently at runtime if noexcept is omitted?",
+    "idealAnswer": "std::vector::push_back provides the strong exception guarantee (if reallocation throws midway, the original vector must remain intact). If a type's move constructor is not declared noexcept, moving elements during buffer growth could throw halfway through and leave the old buffer in a partially moved-from, unrecoverable state. Consequently, std::vector (via std::move_if_noexcept) silently falls back to invoking the copy constructor instead of the move constructor, causing unexpected deep-copy overhead.",
+    "keyPoints": [
+      "std::vector::push_back upholds the strong exception guarantee during reallocation",
+      "std::move_if_noexcept only selects move if the move constructor is noexcept (or if the type is non-copyable)",
+      "Omitting noexcept causes a silent fallback to copying on every vector growth"
+    ]
+  },
+  {
+    "id": "q60",
+    "topicId": "cpp-templates-stl",
+    "topic": "Templates, STL & Modern C++",
+    "subtopic": "C++ & Systems Programming",
+    "difficulty": "Easy",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "Why do low-latency C++20 codebases pass std::string_view and std::span<const std::byte> instead of const std::string& and const std::vector<std::byte>& when parsing network messages, and what are two pitfalls to watch out for?",
+    "idealAnswer": "std::string_view and std::span are non-owning {pointer, length} pairs (16 bytes, passed in two CPU registers) that allow zero-copy slicing of raw network buffers without forcing callers to construct temporary heap-allocated std::string or std::vector objects. Two key pitfalls: (1) dangling views if the underlying buffer or temporary owner is destroyed or reallocated while the view is still held; and (2) std::string_view is not guaranteed to be null-terminated, so passing sv.data() to C APIs expecting a NUL terminator causes out-of-bounds reads (UB).",
+    "keyPoints": [
+      "Non-owning 16-byte {ptr, len} descriptors enable zero-copy slicing and eliminate temporary heap allocations",
+      "Pitfall 1: dangling references if the backing buffer is destroyed or reallocated",
+      "Pitfall 2: std::string_view is not guaranteed null-terminated (unsafe to pass .data() to C string APIs)"
+    ]
+  },
+  {
+    "id": "q61",
+    "topicId": "hpc-kernel-bypass",
+    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
+    "subtopic": "High Performance Computing",
+    "difficulty": "Medium",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A risk engine scans 1,000,000 positions every millisecond to compute total exposure sum(qty[i] * mid_price[i]), while each Position struct also holds 128 bytes of cold metadata. Why is Structure of Arrays (SoA) dramatically faster than Array of Structures (AoS)?",
+    "idealAnswer": "In AoS, each 64-byte cache line fetched for qty and mid_price drags in mostly unused cold metadata, wasting memory bandwidth and polluting L1/L2 cache. In SoA, qty[] and mid_price[] are stored in separate dense contiguous arrays: every 64-byte cache line holds 8 consecutive doubles (100% cache-line utilization), maximizes hardware prefetcher throughput, and enables seamless AVX2/AVX-512 SIMD vectorization (e.g., fused multiply-add processing 4 or 8 positions per cycle).",
+    "keyPoints": [
+      "AoS pulls cold metadata into cache lines, wasting memory bandwidth and evicting useful data",
+      "SoA achieves 100% cache-line density for hot fields (8 doubles per 64B line)",
+      "Contiguous hot arrays unlock hardware prefetching and AVX2/AVX-512 SIMD auto-vectorization"
+    ]
+  },
+  {
+    "id": "q62",
+    "topicId": "dsa-rolling-streaming",
+    "topic": "Streaming Windows, Heaps & Tries",
+    "subtopic": "Algorithms & Data Structures",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "A trading signal requires the rolling maximum price over the last W ticks in amortized O(1) time per tick with zero heap allocations. Describe the algorithm and how to implement it without std::deque.",
+    "idealAnswer": "Use a monotonic decreasing deque storing {tick_index, price} pairs, backed by a pre-allocated fixed-size circular array of capacity W (or power-of-2 >= W) with head and tail indices instead of std::deque (which allocates memory chunks on the heap). For each incoming (i, price): (1) advance head if the front entry expired (dq[head].idx <= i - W); (2) pop from tail while non-empty and dq[tail - 1].price <= price; (3) push {i, price} at tail; (4) read the current rolling maximum from dq[head].price. Every element is pushed once and popped at most once, giving amortized O(1) time and O(W) cache-friendly contiguous memory.",
+    "keyPoints": [
+      "Monotonic decreasing deque of {tick_index, price} pairs maintains the window maximum at the front",
+      "Replace std::deque with a pre-allocated fixed-capacity circular array (zero heap allocations)",
+      "Each tick is pushed once and popped at most once -> amortized O(1) time per tick"
+    ]
+  },
+  {
+    "id": "q63",
+    "topicId": "fin-derivatives-options",
+    "topic": "Derivatives, Options Pricing & Greeks",
+    "subtopic": "Financial Theory & Markets",
+    "difficulty": "Easy",
+    "roles": [
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "State Put-Call Parity for European options on a non-dividend-paying stock (spot S, strike K, maturity T, risk-free rate r), and explain the arbitrage trade if the call is overpriced relative to the put.",
+    "idealAnswer": "Put-Call Parity states C - P = S - K * e^(-rT) (equivalently C + K * e^(-rT) = P + S), because both sides yield the identical payoff max(S_T, K) at expiry T. If C - P > S - K * e^(-rT) (call is overpriced), execute a conversion arbitrage: sell the call, buy the put, buy the underlying stock S, and borrow K * e^(-rT) at rate r. At expiration T, the stock and options always net exactly K to repay the loan regardless of S_T, locking in an upfront risk-free profit of (C - P) - (S - K * e^(-rT)) before transaction/financing costs.",
+    "keyPoints": [
+      "Formula: C - P = S - K * e^(-rT) for European options with same strike K and expiry T",
+      "Both sides replicate the exact same terminal payoff max(S_T, K)",
+      "Overpriced call arbitrage (conversion): short call, long put, long stock, borrow PV(K)"
+    ]
+  },
+  {
+    "id": "q64",
+    "topicId": "os-concurrency-atomics",
+    "topic": "OS Internals, Lock-Free & Atomics",
+    "subtopic": "Operating Systems & Concurrency",
+    "difficulty": "Medium",
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
+    "initialDaily": false,
+    "question": "How does Linux Copy-on-Write (CoW) work during fork(), and why can calling fork() cause severe tail-latency spikes in an HFT process with gigabytes of memory?",
+    "idealAnswer": "During fork(), Linux duplicates the parent's page tables and marks shared writable pages read-only in both parent and child instead of immediately copying physical RAM. In a multi-GB HFT process, this causes two latency hits: (1) duplicating large page tables stalls the calling thread during fork() itself; and (2) the first subsequent write by the hot trading thread to any shared page triggers a hardware page fault, trapping into the kernel to allocate a new physical page, copy 4 KB (or 2 MB for hugepages), update page tables, and perform TLB shootdowns—injecting tens of microseconds of jitter on the hot path.",
+    "keyPoints": [
+      "fork() copies page tables and marks writable pages read-only (Copy-on-Write)",
+      "Page-table duplication alone stalls multi-GB processes",
+      "Subsequent hot-path writes trigger CoW page faults (kernel trap, physical page allocation, page copy, TLB shootdown)"
+    ]
+  },
+  {
+    "id": "q65",
     "topicId": "math-stochastic-ito",
     "topic": "Stochastic Calculus, Brownian Motion & Ito",
     "subtopic": "Mathematics (Quant Foundations)",
     "difficulty": "Hard",
-    "roles": ["QuantDeveloper"],
+    "roles": [
+      "QuantDeveloper"
+    ],
     "question": "Using Ito's Lemma, derive the SDE for $Y_t = \\ln(S_t)$ when $S_t$ follows Geometric Brownian Motion $dS_t = \\mu S_t dt + \\sigma S_t dW_t$. Why does the $-\\frac{1}{2}\\sigma^2$ term appear?",
     "idealAnswer": "Apply Ito's Lemma to $f(S_t) = \\ln(S_t)$, where $f'(S) = 1/S$ and $f''(S) = -1/S^2$.\n$$d(\\ln S_t) = \\frac{1}{S_t} dS_t + \\frac{1}{2} \\left(-\\frac{1}{S_t^2}\\right) (dS_t)^2$$\nUsing $(dt)^2 = 0$, $dt \\cdot dW_t = 0$, and $(dW_t)^2 = dt$, we have $(dS_t)^2 = \\sigma^2 S_t^2 dt$. Substituting gives:\n$$d(\\ln S_t) = \\left(\\mu - \\frac{1}{2}\\sigma^2\\right) dt + \\sigma dW_t$$\nThe $-\\frac{1}{2}\\sigma^2$ convexity correction (Jensen's inequality drift drag) arises because Brownian motion has non-zero quadratic variation $(dW_t)^2 = dt$ and $\\ln(\\cdot)$ is strictly concave.",
     "keyPoints": [
@@ -141,15 +1230,19 @@
       "Quadratic variation rule (dW_t)^2 = dt in second-order Taylor term",
       "Resulting SDE: (mu - 0.5 * sigma^2) dt + sigma dW_t",
       "Intuition: concavity of ln(S) + Jensen's inequality volatility drag"
-    ]
+    ],
+    "initialDaily": false
   },
   {
-    "id": "q10",
+    "id": "q66",
     "topicId": "dist-consensus-cap",
     "topic": "Distributed Systems, CAP & Consensus",
     "subtopic": "Distributed Systems",
     "difficulty": "Medium",
-    "roles": ["SDE/SWE", "QuantDeveloper"],
+    "roles": [
+      "SDE/SWE",
+      "QuantDeveloper"
+    ],
     "question": "Explain how fencing tokens prevent split-brain writes in a distributed lock service (like etcd or ZooKeeper) when a lock holder experiences a long GC pause.",
     "idealAnswer": "Distributed leases rely on TTLs. If Client A acquires a lock with TTL 10s, experiences a 15s GC pause, and then resumes writing to storage, its lease has already expired and Client B may now hold the lock—causing silent data corruption.\n\nA **fencing token** is a strictly monotonically increasing number issued by the consensus service every time a lock is granted (e.g., token `33` to Client A, token `34` to Client B). Every write request carries the client's token, and the **storage server** persists the highest token seen so far and rejects any request with `token < maxSeenToken`. Even if Client A wakes up late, the storage server rejects token `33` once token `34` has been accepted.",
     "keyPoints": [
@@ -157,6 +1250,7 @@
       "Monotonically increasing fencing token issued by the lock coordinator",
       "Storage server validates and rejects stale tokens (token < maxSeenToken)",
       "Correctness depends on storage-layer enforcement, not just client checks"
-    ]
+    ],
+    "initialDaily": false
   }
 ]
