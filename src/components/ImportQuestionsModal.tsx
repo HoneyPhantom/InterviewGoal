@@ -6,22 +6,24 @@ import {
   CheckCircle2,
   Copy,
   FileJson,
+  List,
   Loader2,
+  Search,
   Share2,
   Sparkles,
   Upload,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { ROADMAP_LEAVES } from "@/lib/roadmap";
-import type { BaseQuestion } from "@/types/domain";
+import type { BaseQuestion, JobRole } from "@/types/domain";
 
 const SAMPLE_JSON = `[
   {
     "id": "q_custom_1",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "question": "Explain the ABA problem in lock-free CAS loops and how tagged pointers or epoch-based reclamation solve it.",
@@ -101,18 +103,67 @@ export function ImportQuestionsModal({
   const [dailyDate, setDailyDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
   );
-  const [helperLeafId, setHelperLeafId] = useState("os-concurrency-atomics");
+  const [helperLeafId, setHelperLeafId] = useState(
+    "lock-free-ring-buffers-atomics-memory-order"
+  );
   const [promptCount, setPromptCount] = useState(5);
-  const [promptDiff, setPromptDiff] = useState<"Mixed" | "Easy" | "Medium" | "Hard">("Mixed");
+  const [promptDiff, setPromptDiff] = useState<
+    "Mixed" | "Easy" | "Medium" | "Hard"
+  >("Mixed");
   const [promptCopied, setPromptCopied] = useState(false);
+
+  const [showDirectory, setShowDirectory] = useState(false);
+  const [dirSearch, setDirSearch] = useState("");
+  const [dirRoleFilter, setDirRoleFilter] = useState<"ALL" | JobRole>("ALL");
+  const [copiedIdTag, setCopiedIdTag] = useState<string | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const filteredDirectory = useMemo(() => {
+    const term = dirSearch.trim().toLowerCase();
+    return ROADMAP_LEAVES.filter((l) => {
+      if (dirRoleFilter !== "ALL" && !l.roles.includes(dirRoleFilter)) {
+        return false;
+      }
+      if (!term) return true;
+      return (
+        l.id.toLowerCase().includes(term) ||
+        l.label.toLowerCase().includes(term) ||
+        l.subtopic.toLowerCase().includes(term) ||
+        l.description.toLowerCase().includes(term)
+      );
+    });
+  }, [dirSearch, dirRoleFilter]);
 
   if (!open || !user?.isAdmin) return null;
 
   const preview = validateQuestionsJson(rawJson);
   const helperLeaf = ROADMAP_LEAVES.find((l) => l.id === helperLeafId);
+
+  const copyValue = async (text: string, tag: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedIdTag(tag);
+    setTimeout(() => setCopiedIdTag((cur) => (cur === tag ? null : cur)), 2000);
+  };
+
+  const handleCopyAllTopicsList = async () => {
+    const lines = ROADMAP_LEAVES.map(
+      (l) => `${l.id} | ${l.label} | ${l.subtopic} | ${l.roles.join(" + ")}`
+    ).join("\n");
+    await copyValue(lines, "__ALL_LIST__");
+  };
+
+  const handleCopyAllTopicsJson = async () => {
+    const payload = ROADMAP_LEAVES.map((l) => ({
+      topicId: l.id,
+      topic: l.label,
+      subtopic: l.subtopic,
+      roles: l.roles,
+    }));
+    await copyValue(JSON.stringify(payload, null, 2), "__ALL_JSON__");
+  };
 
   const handleCopyGeminiPrompt = async () => {
     if (!helperLeaf) return;
@@ -210,7 +261,7 @@ Make every question distinct, practical, and non-trivial.`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <FileJson className="h-5 w-5 text-[#1557C0]" />
@@ -219,7 +270,7 @@ Make every question distinct, practical, and non-trivial.`;
                 Admin: Add Questions
               </h3>
               <p className="text-xs text-slate-500">
-                Copy the Gemini Pro prompt for any leaf topic, generate JSON, and paste below.
+                Browse &amp; copy exact Topic IDs, generate Gemini Pro JSON, and publish to D1.
               </p>
             </div>
           </div>
@@ -233,17 +284,34 @@ Make every question distinct, practical, and non-trivial.`;
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
-          {/* Canonical Topic Picker & Gemini Prompt Builder */}
+          {/* Canonical Topic Picker, Directory Toggle & Gemini Prompt Builder */}
           <div className="space-y-2.5 rounded-xl border border-[#1557C0]/25 bg-[#EEF4FF]/60 p-3.5 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/10">
             <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#1557C0] dark:text-sky-300">
               <span>Topic Leaf &amp; Gemini Pro Prompt Generator</span>
-              {helperLeaf && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A224E] dark:bg-slate-900 dark:text-white">
-                  <Share2 className="h-3 w-3 text-[#0CA84B]" />
-                  {helperLeaf.roles.join(" + ")}
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {helperLeaf && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-[#0A224E] dark:bg-slate-900 dark:text-white">
+                    <Share2 className="h-3 w-3 text-[#0CA84B]" />
+                    {helperLeaf.roles.join(" + ")}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowDirectory((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    showDirectory
+                      ? "border-[#1557C0] bg-[#1557C0] text-white"
+                      : "border-[#1557C0]/30 bg-white text-[#1557C0] hover:bg-slate-50 dark:bg-slate-900 dark:text-sky-300"
+                  }`}
+                >
+                  <List className="h-3 w-3" />
+                  {showDirectory
+                    ? "Hide All Topic IDs"
+                    : `All Topic IDs (${ROADMAP_LEAVES.length})`}
+                </button>
+              </div>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={helperLeafId}
@@ -282,6 +350,7 @@ Make every question distinct, practical, and non-trivial.`;
                 <option value="Hard">Hard (14–18m)</option>
               </select>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -324,6 +393,139 @@ Make every question distinct, practical, and non-trivial.`;
                 Insert Template
               </button>
             </div>
+
+            {/* Expandable Full Topic ID Directory */}
+            {showDirectory && (
+              <div className="mt-2 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={dirSearch}
+                        onChange={(e) => setDirSearch(e.target.value)}
+                        placeholder="Filter topic name or topicId..."
+                        className="w-56 rounded-lg border border-slate-300 bg-white py-1.5 pr-2.5 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-950"
+                      />
+                    </div>
+                    <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold dark:bg-slate-800">
+                      {(["ALL", "QuantDeveloper", "SDE/SWE"] as const).map(
+                        (r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setDirRoleFilter(r)}
+                            className={`rounded-md px-2.5 py-1 ${
+                              dirRoleFilter === r
+                                ? "bg-white text-[#0A224E] shadow-2xs dark:bg-slate-900 dark:text-white"
+                                : "text-slate-600 dark:text-slate-400"
+                            }`}
+                          >
+                            {r === "ALL" ? "All" : r}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyAllTopicsList}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-[#0A224E] hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      {copiedIdTag === "__ALL_LIST__" ? (
+                        <Check className="h-3 w-3 text-[#0CA84B]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedIdTag === "__ALL_LIST__"
+                        ? "Copied List!"
+                        : "Copy All (Text List)"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyAllTopicsJson}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-[#1557C0] hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300"
+                    >
+                      {copiedIdTag === "__ALL_JSON__" ? (
+                        <Check className="h-3 w-3 text-[#0CA84B]" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedIdTag === "__ALL_JSON__"
+                        ? "Copied JSON!"
+                        : "Copy All (JSON)"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                  {filteredDirectory.map((leaf) => {
+                    const isCopied = copiedIdTag === leaf.id;
+                    const isJsonCopied = copiedIdTag === `${leaf.id}_json`;
+                    return (
+                      <div
+                        key={leaf.id}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-[#0A224E] dark:text-white">
+                              {leaf.label}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {leaf.roles.join(" + ")}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <code className="rounded bg-[#EEF4FF] px-1.5 py-0.5 font-mono font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+                              {leaf.id}
+                            </code>
+                            <span className="truncate">{leaf.subtopic}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => copyValue(leaf.id, leaf.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            {isCopied ? (
+                              <Check className="h-3 w-3 text-[#0CA84B]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {isCopied ? "Copied ID" : "Copy ID"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyValue(
+                                `"topicId": "${leaf.id}",\n"topic": "${leaf.label}"`,
+                                `${leaf.id}_json`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-bold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                          >
+                            {isJsonCopied ? "Copied Pair!" : "Copy Pair"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHelperLeafId(leaf.id)}
+                            className="rounded-md bg-[#1557C0]/10 px-2 py-1 text-[11px] font-bold text-[#1557C0] hover:bg-[#1557C0]/20 dark:text-sky-300"
+                          >
+                            Select
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -382,7 +584,7 @@ Make every question distinct, practical, and non-trivial.`;
           </div>
 
           <textarea
-            rows={11}
+            rows={10}
             value={rawJson}
             onChange={(e) => {
               setRawJson(e.target.value);

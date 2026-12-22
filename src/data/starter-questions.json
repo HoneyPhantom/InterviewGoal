@@ -1,9 +1,9 @@
 [
   {
     "id": "q1",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "cpu-cache-false-sharing-alignment",
+    "topic": "CPU Cache, False Sharing, NUMA & Data Alignment",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -22,9 +22,9 @@
   },
   {
     "id": "q2",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Hard",
     "solveTimeMinutes": 15,
     "roles": [
@@ -43,9 +43,9 @@
   },
   {
     "id": "q3",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Medium",
     "solveTimeMinutes": 12,
     "roles": [
@@ -63,9 +63,9 @@
   },
   {
     "id": "q4",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-stl-container-internals",
+    "topic": "STL Internals & Allocator-Aware Containers",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -84,9 +84,9 @@
   },
   {
     "id": "q5",
-    "topicId": "dsa-rolling-streaming",
-    "topic": "Streaming Windows, Heaps & Tries",
-    "subtopic": "Algorithms & Data Structures",
+    "topicId": "streaming-sliding-windows-heaps-tries",
+    "topic": "Streaming Sliding Windows, Heaps, Tries & Order Trees",
+    "subtopic": "Algorithms & Data Structures > Streaming & Real-Time Windows",
     "difficulty": "Medium",
     "solveTimeMinutes": 12,
     "roles": [
@@ -105,9 +105,9 @@
   },
   {
     "id": "q6",
-    "topicId": "swe-system-design",
-    "topic": "Scalable System Design & Caching",
-    "subtopic": "System Design & Architecture",
+    "topicId": "scalable-system-design-caching-sharding",
+    "topic": "Scalable System Design, Caching, CDN & Sharding",
+    "subtopic": "Distributed Systems > High-Scale Web Architecture",
     "difficulty": "Hard",
     "solveTimeMinutes": 15,
     "roles": [
@@ -126,9 +126,9 @@
   },
   {
     "id": "q7",
-    "topicId": "hpc-kernel-bypass",
-    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
-    "subtopic": "High Performance Computing",
+    "topicId": "kernel-bypass-dpdk-rdma-efvi",
+    "topic": "Kernel Bypass Networking (DPDK, RDMA, ef_vi)",
+    "subtopic": "High Performance Computing & Acceleration",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -146,9 +146,9 @@
   },
   {
     "id": "q8",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -166,9 +166,9 @@
   },
   {
     "id": "q9",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -185,9 +185,9 @@
   },
   {
     "id": "q10",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -205,9 +205,9 @@
   },
   {
     "id": "q11",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -226,9 +226,9 @@
   },
   {
     "id": "q12",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "cpu-cache-false-sharing-alignment",
+    "topic": "CPU Cache, False Sharing, NUMA & Data Alignment",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -246,9 +246,9 @@
   },
   {
     "id": "q13",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "linux-virtual-memory-syscalls-scheduling",
+    "topic": "Linux Virtual Memory, Page Tables & Syscalls",
+    "subtopic": "Operating Systems > Linux Kernel & Low-Level I/O",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -267,9 +267,9 @@
   },
   {
     "id": "q14",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Hard",
     "solveTimeMinutes": 18,
     "roles": [
@@ -288,9 +288,9 @@
   },
   {
     "id": "q15",
-    "topicId": "net-tcp-lowlatency",
-    "topic": "TCP/IP, Epoll & Low-Latency Networking",
-    "subtopic": "Computer Networks",
+    "topicId": "osi-tcp-ip-udp-nonblocking-epoll-kqueue",
+    "topic": "TCP/IP, UDP Multicast & Epoll/Kqueue Non-Blocking I/O",
+    "subtopic": "Computer Networks & Market Data",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -309,9 +309,9 @@
   },
   {
     "id": "q16",
-    "topicId": "hpc-kernel-bypass",
-    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
-    "subtopic": "High Performance Computing",
+    "topicId": "kernel-bypass-dpdk-rdma-efvi",
+    "topic": "Kernel Bypass Networking (DPDK, RDMA, ef_vi)",
+    "subtopic": "High Performance Computing & Acceleration",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -328,9 +328,9 @@
   },
   {
     "id": "q17",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -347,9 +347,9 @@
   },
   {
     "id": "q18",
-    "topicId": "math-probability",
-    "topic": "Probability Theory & Markov Chains",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "probability-theory-limit-theorems-markov",
+    "topic": "Probability Theory, LLN/CLT & Markov Chains",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -366,9 +366,9 @@
   },
   {
     "id": "q19",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-templates-crtp-concepts",
+    "topic": "Templates, SFINAE, Concepts & CRTP",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -386,9 +386,9 @@
   },
   {
     "id": "q20",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "cpu-cache-false-sharing-alignment",
+    "topic": "CPU Cache, False Sharing, NUMA & Data Alignment",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -407,9 +407,9 @@
   },
   {
     "id": "q21",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "cpu-cache-false-sharing-alignment",
+    "topic": "CPU Cache, False Sharing, NUMA & Data Alignment",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -427,9 +427,9 @@
   },
   {
     "id": "q22",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Hard",
     "solveTimeMinutes": 16,
     "roles": [
@@ -449,9 +449,9 @@
   },
   {
     "id": "q23",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -469,9 +469,9 @@
   },
   {
     "id": "q24",
-    "topicId": "net-tcp-lowlatency",
-    "topic": "TCP/IP, Epoll & Low-Latency Networking",
-    "subtopic": "Computer Networks",
+    "topicId": "osi-tcp-ip-udp-nonblocking-epoll-kqueue",
+    "topic": "TCP/IP, UDP Multicast & Epoll/Kqueue Non-Blocking I/O",
+    "subtopic": "Computer Networks & Market Data",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -489,9 +489,9 @@
   },
   {
     "id": "q25",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -508,9 +508,9 @@
   },
   {
     "id": "q26",
-    "topicId": "math-probability",
-    "topic": "Probability Theory & Markov Chains",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "probability-theory-limit-theorems-markov",
+    "topic": "Probability Theory, LLN/CLT & Markov Chains",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -527,9 +527,9 @@
   },
   {
     "id": "q27",
-    "topicId": "cpp-basics-oop",
-    "topic": "C++ Core, Const & Move Semantics",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-core-raii-smart-pointers",
+    "topic": "C++ Core, RAII, Smart Pointers & OOP",
+    "subtopic": "Modern C++ > Core Language & Memory Ownership",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -547,9 +547,9 @@
   },
   {
     "id": "q28",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -567,13 +567,12 @@
   },
   {
     "id": "q29",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "compiler-optimization-branchless-simd",
+    "topic": "Compiler Optimizations, Branchless Code & SIMD",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
-      "SDE/SWE",
       "QuantDeveloper"
     ],
     "initialDaily": false,
@@ -587,9 +586,9 @@
   },
   {
     "id": "q30",
-    "topicId": "dsa-rolling-streaming",
-    "topic": "Streaming Windows, Heaps & Tries",
-    "subtopic": "Algorithms & Data Structures",
+    "topicId": "streaming-sliding-windows-heaps-tries",
+    "topic": "Streaming Sliding Windows, Heaps, Tries & Order Trees",
+    "subtopic": "Algorithms & Data Structures > Streaming & Real-Time Windows",
     "difficulty": "Hard",
     "solveTimeMinutes": 16,
     "roles": [
@@ -608,9 +607,9 @@
   },
   {
     "id": "q31",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -628,9 +627,9 @@
   },
   {
     "id": "q32",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -649,9 +648,9 @@
   },
   {
     "id": "q33",
-    "topicId": "math-statistics",
-    "topic": "Applied Statistics & Hypothesis Testing",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "applied-statistics-mle-bayesian-testing",
+    "topic": "Applied Statistics, MLE, Bayesian & Hypothesis Tests",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -668,9 +667,9 @@
   },
   {
     "id": "q34",
-    "topicId": "math-probability",
-    "topic": "Probability Theory & Markov Chains",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "probability-theory-limit-theorems-markov",
+    "topic": "Probability Theory, LLN/CLT & Markov Chains",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Hard",
     "solveTimeMinutes": 15,
     "roles": [
@@ -687,9 +686,9 @@
   },
   {
     "id": "q35",
-    "topicId": "cpp-basics-oop",
-    "topic": "C++ Core, Const & Move Semantics",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-move-semantics-value-categories",
+    "topic": "Move Semantics, Rvalue References & Perfect Forwarding",
+    "subtopic": "Modern C++ > Core Language & Memory Ownership",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -707,9 +706,9 @@
   },
   {
     "id": "q36",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "lock-free-ring-buffers-atomics-memory-order",
+    "topic": "Lock-Free Ring Buffers, Atomics & Memory Order",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -728,9 +727,9 @@
   },
   {
     "id": "q37",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "custom-memory-allocators-arenas",
+    "topic": "Custom Memory Allocators, Arenas & Object Pools",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -748,9 +747,9 @@
   },
   {
     "id": "q38",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-stl-container-internals",
+    "topic": "STL Internals & Allocator-Aware Containers",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Hard",
     "solveTimeMinutes": 15,
     "roles": [
@@ -769,9 +768,9 @@
   },
   {
     "id": "q39",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -788,9 +787,9 @@
   },
   {
     "id": "q40",
-    "topicId": "net-tcp-lowlatency",
-    "topic": "TCP/IP, Epoll & Low-Latency Networking",
-    "subtopic": "Computer Networks",
+    "topicId": "osi-tcp-ip-udp-nonblocking-epoll-kqueue",
+    "topic": "TCP/IP, UDP Multicast & Epoll/Kqueue Non-Blocking I/O",
+    "subtopic": "Computer Networks & Market Data",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -808,9 +807,9 @@
   },
   {
     "id": "q41",
-    "topicId": "math-probability",
-    "topic": "Probability Theory & Markov Chains",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "probability-theory-limit-theorems-markov",
+    "topic": "Probability Theory, LLN/CLT & Markov Chains",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -827,9 +826,9 @@
   },
   {
     "id": "q42",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -846,9 +845,9 @@
   },
   {
     "id": "q43",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-stl-container-internals",
+    "topic": "STL Internals & Allocator-Aware Containers",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -866,9 +865,9 @@
   },
   {
     "id": "q44",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "custom-memory-allocators-arenas",
+    "topic": "Custom Memory Allocators, Arenas & Object Pools",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -886,9 +885,9 @@
   },
   {
     "id": "q45",
-    "topicId": "cpp-memory-cache",
-    "topic": "CPU Cache, False Sharing & Allocators",
-    "subtopic": "Computer Architecture & Memory",
+    "topicId": "cpu-cache-false-sharing-alignment",
+    "topic": "CPU Cache, False Sharing, NUMA & Data Alignment",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -906,9 +905,9 @@
   },
   {
     "id": "q46",
-    "topicId": "dsa-rolling-streaming",
-    "topic": "Streaming Windows, Heaps & Tries",
-    "subtopic": "Algorithms & Data Structures",
+    "topicId": "streaming-sliding-windows-heaps-tries",
+    "topic": "Streaming Sliding Windows, Heaps, Tries & Order Trees",
+    "subtopic": "Algorithms & Data Structures > Streaming & Real-Time Windows",
     "difficulty": "Medium",
     "solveTimeMinutes": 12,
     "roles": [
@@ -926,9 +925,9 @@
   },
   {
     "id": "q47",
-    "topicId": "fin-market-microstructure",
-    "topic": "Market Microstructure & Order Books",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "market-microstructure-limit-order-books",
+    "topic": "Market Microstructure, Order Books & Matching Engines",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -946,9 +945,9 @@
   },
   {
     "id": "q48",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "linux-virtual-memory-syscalls-scheduling",
+    "topic": "Linux Virtual Memory, Page Tables & Syscalls",
+    "subtopic": "Operating Systems > Linux Kernel & Low-Level I/O",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -967,9 +966,9 @@
   },
   {
     "id": "q49",
-    "topicId": "math-probability",
-    "topic": "Probability Theory & Markov Chains",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "probability-theory-limit-theorems-markov",
+    "topic": "Probability Theory, LLN/CLT & Markov Chains",
+    "subtopic": "Probability, Stats & Puzzles > Probability & Stochastic Chains",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -986,9 +985,9 @@
   },
   {
     "id": "q50",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -1005,9 +1004,9 @@
   },
   {
     "id": "q51",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-stl-container-internals",
+    "topic": "STL Internals & Allocator-Aware Containers",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -1025,9 +1024,9 @@
   },
   {
     "id": "q52",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-templates-crtp-concepts",
+    "topic": "Templates, SFINAE, Concepts & CRTP",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -1045,9 +1044,9 @@
   },
   {
     "id": "q53",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "multithreading-mutexes-thread-pools",
+    "topic": "Multithreading, Mutexes, Condition Variables & Pools",
+    "subtopic": "Operating Systems > Concurrency & Synchronization",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -1065,13 +1064,12 @@
   },
   {
     "id": "q54",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "market-data-feeds-fix-itch-ptp-sync",
+    "topic": "Market Data Feeds (FIX/ITCH/FAST), ZeroMQ & PTP Sync",
+    "subtopic": "Computer Networks & Market Data",
     "difficulty": "Medium",
     "solveTimeMinutes": 12,
     "roles": [
-      "SDE/SWE",
       "QuantDeveloper"
     ],
     "initialDaily": false,
@@ -1085,9 +1083,9 @@
   },
   {
     "id": "q55",
-    "topicId": "ai-rl-execution",
-    "topic": "RL, Optimal Execution & Market Making",
-    "subtopic": "Algorithmic Trading & RL",
+    "topicId": "optimal-execution-almgren-chriss-making",
+    "topic": "Optimal Execution (Almgren-Chriss), SOR & Market Making",
+    "subtopic": "Microstructure & Optimal Execution",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -1104,9 +1102,9 @@
   },
   {
     "id": "q56",
-    "topicId": "net-tcp-lowlatency",
-    "topic": "TCP/IP, Epoll & Low-Latency Networking",
-    "subtopic": "Computer Networks",
+    "topicId": "osi-tcp-ip-udp-nonblocking-epoll-kqueue",
+    "topic": "TCP/IP, UDP Multicast & Epoll/Kqueue Non-Blocking I/O",
+    "subtopic": "Computer Networks & Market Data",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -1124,9 +1122,9 @@
   },
   {
     "id": "q57",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -1143,9 +1141,9 @@
   },
   {
     "id": "q58",
-    "topicId": "quant-brainteasers",
-    "topic": "BrainTeasers, Puzzles & Expected Value",
-    "subtopic": "Quant Interview Puzzles",
+    "topicId": "quant-brainteasers-expected-value-games",
+    "topic": "Quant BrainTeasers, Expected Value & Betting Games",
+    "subtopic": "Probability, Stats & Puzzles > BrainTeasers & Trading Games",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -1162,9 +1160,9 @@
   },
   {
     "id": "q59",
-    "topicId": "cpp-basics-oop",
-    "topic": "C++ Core, Const & Move Semantics",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-move-semantics-value-categories",
+    "topic": "Move Semantics, Rvalue References & Perfect Forwarding",
+    "subtopic": "Modern C++ > Core Language & Memory Ownership",
     "difficulty": "Medium",
     "solveTimeMinutes": 9,
     "roles": [
@@ -1182,9 +1180,9 @@
   },
   {
     "id": "q60",
-    "topicId": "cpp-templates-stl",
-    "topic": "Templates, STL & Modern C++",
-    "subtopic": "C++ & Systems Programming",
+    "topicId": "cpp-templates-crtp-concepts",
+    "topic": "Templates, SFINAE, Concepts & CRTP",
+    "subtopic": "Modern C++ > Metaprogramming & Compile-Time",
     "difficulty": "Easy",
     "solveTimeMinutes": 7,
     "roles": [
@@ -1202,9 +1200,9 @@
   },
   {
     "id": "q61",
-    "topicId": "hpc-kernel-bypass",
-    "topic": "HPC, Kernel Bypass (DPDK/RDMA) & SIMD",
-    "subtopic": "High Performance Computing",
+    "topicId": "compiler-optimization-branchless-simd",
+    "topic": "Compiler Optimizations, Branchless Code & SIMD",
+    "subtopic": "Computer Architecture & Memory Layout",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -1221,9 +1219,9 @@
   },
   {
     "id": "q62",
-    "topicId": "dsa-rolling-streaming",
-    "topic": "Streaming Windows, Heaps & Tries",
-    "subtopic": "Algorithms & Data Structures",
+    "topicId": "streaming-sliding-windows-heaps-tries",
+    "topic": "Streaming Sliding Windows, Heaps, Tries & Order Trees",
+    "subtopic": "Algorithms & Data Structures > Streaming & Real-Time Windows",
     "difficulty": "Medium",
     "solveTimeMinutes": 12,
     "roles": [
@@ -1241,9 +1239,9 @@
   },
   {
     "id": "q63",
-    "topicId": "fin-derivatives-options",
-    "topic": "Derivatives, Options Pricing & Greeks",
-    "subtopic": "Financial Theory & Markets",
+    "topicId": "derivatives-options-black-scholes-greeks",
+    "topic": "Derivatives, Black-Scholes, Greeks & Exotics",
+    "subtopic": "Asset Pricing & Markets > Derivatives, Options & Fixed Income",
     "difficulty": "Easy",
     "solveTimeMinutes": 6,
     "roles": [
@@ -1260,9 +1258,9 @@
   },
   {
     "id": "q64",
-    "topicId": "os-concurrency-atomics",
-    "topic": "OS Internals, Lock-Free & Atomics",
-    "subtopic": "Operating Systems & Concurrency",
+    "topicId": "linux-virtual-memory-syscalls-scheduling",
+    "topic": "Linux Virtual Memory, Page Tables & Syscalls",
+    "subtopic": "Operating Systems > Linux Kernel & Low-Level I/O",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [
@@ -1280,9 +1278,9 @@
   },
   {
     "id": "q65",
-    "topicId": "math-stochastic-ito",
-    "topic": "Stochastic Calculus, Brownian Motion & Ito",
-    "subtopic": "Mathematics (Quant Foundations)",
+    "topicId": "stochastic-calculus-brownian-ito-girsanov",
+    "topic": "Stochastic Calculus, Brownian Motion, Ito & Girsanov",
+    "subtopic": "Continuous Math & Numerical > Stochastic Calculus & Numerical",
     "difficulty": "Hard",
     "solveTimeMinutes": 14,
     "roles": [
@@ -1300,9 +1298,9 @@
   },
   {
     "id": "q66",
-    "topicId": "dist-consensus-cap",
-    "topic": "Distributed Systems, CAP & Consensus",
-    "subtopic": "Distributed Systems",
+    "topicId": "distributed-consensus-cap-raft-paxos",
+    "topic": "Distributed Systems, CAP, Consensus (Raft/Paxos)",
+    "subtopic": "Distributed Systems > Consensus & Fault Tolerance",
     "difficulty": "Medium",
     "solveTimeMinutes": 10,
     "roles": [

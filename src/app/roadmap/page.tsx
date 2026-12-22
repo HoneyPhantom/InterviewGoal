@@ -50,6 +50,8 @@ export default function RoadmapPage() {
     if (!term) return byLeaf;
     return byLeaf.filter(
       (q) =>
+        q.id.toLowerCase().includes(term) ||
+        q.topicId.toLowerCase().includes(term) ||
         q.question.toLowerCase().includes(term) ||
         q.idealAnswer.toLowerCase().includes(term) ||
         q.topic.toLowerCase().includes(term) ||
@@ -183,8 +185,8 @@ export default function RoadmapPage() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search question, answer, key points..."
-                className="w-60 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
+                placeholder="Search ID, question, topic, answer..."
+                className="w-64 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
               />
             </div>
             {selectedLeaf && (
@@ -225,13 +227,19 @@ export default function RoadmapPage() {
                       <div className="text-sm font-semibold text-[#0A224E] dark:text-white">
                         {getQuestionTitle(q)}
                       </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {q.keyPoints.length} key points
-                        {q.dailyDate ? ` • Daily (${q.dailyDate})` : ""}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {q.id}
+                        </code>
+                        <span>• {q.keyPoints.length} key points</span>
+                        {q.dailyDate ? <span>• Daily ({q.dailyDate})</span> : null}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {q.topic}
+                      <div>{q.topic}</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                        {q.topicId}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-bold whitespace-nowrap">
                       {q.difficulty}{" "}

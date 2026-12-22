@@ -3,6 +3,11 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   :root {
     color-scheme: light;
@@ -15,9 +20,23 @@
     color-scheme: dark;
   }
   body {
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    letter-spacing: -0.005em;
     accent-color: #1557c0;
     @apply bg-[#F7F9FC] text-[#0A224E] antialiased dark:bg-[#0B1220] dark:text-slate-100;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.018em;
+  }
+  code,
+  kbd,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
   }
 }
 
@@ -27,13 +46,13 @@
 
 /* Clean high-readability Markdown typography inside question/answer panes */
 .prose-exam {
-  @apply text-sm leading-relaxed text-slate-800 dark:text-slate-200;
+  @apply text-[15px] leading-[1.68] text-slate-800 dark:text-slate-200;
 }
 .prose-exam h1,
 .prose-exam h2,
 .prose-exam h3,
 .prose-exam h4 {
-  @apply mt-4 mb-2 font-semibold text-[#0A224E] dark:text-slate-100;
+  @apply mt-4 mb-2 font-bold text-[#0A224E] dark:text-slate-100;
 }
 .prose-exam h1 { @apply text-lg; }
 .prose-exam h2 { @apply text-base; }
@@ -42,27 +61,27 @@
   @apply mb-3 last:mb-0;
 }
 .prose-exam ul {
-  @apply mb-3 list-disc pl-5 space-y-1;
+  @apply mb-3 list-disc pl-5 space-y-1.5;
 }
 .prose-exam ol {
-  @apply mb-3 list-decimal pl-5 space-y-1;
+  @apply mb-3 list-decimal pl-5 space-y-1.5;
 }
 .prose-exam pre {
-  @apply my-3 overflow-x-auto rounded-lg border border-slate-200 bg-[#0A1628] p-3.5 text-xs text-slate-100 dark:border-slate-700;
+  @apply my-3 overflow-x-auto rounded-xl border border-slate-200 bg-[#0A1628] p-3.5 font-mono text-[13px] leading-relaxed text-slate-100 dark:border-slate-700;
 }
 .prose-exam code:not(pre code) {
-  @apply rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-[#0A224E] dark:bg-slate-800 dark:text-sky-300;
+  @apply rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[13px] font-medium text-[#0A224E] dark:bg-slate-800 dark:text-sky-300;
 }
 .prose-exam blockquote {
-  @apply my-3 border-l-4 border-[#1557C0] pl-3 italic text-slate-600 dark:text-slate-400;
+  @apply my-3 border-l-4 border-[#1557C0] pl-3.5 italic text-slate-600 dark:text-slate-400;
 }
 .prose-exam table {
   @apply my-3 w-full border-collapse text-xs;
 }
 .prose-exam th,
 .prose-exam td {
-  @apply border border-slate-300 px-2.5 py-1.5 text-left dark:border-slate-700;
+  @apply border border-slate-300 px-3 py-2 text-left dark:border-slate-700;
 }
 .prose-exam th {
-  @apply bg-slate-100 font-semibold dark:bg-slate-800;
+  @apply bg-slate-100 font-bold dark:bg-slate-800;
 }

@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Code2,
   Eye,
   Flag,
   Loader2,
@@ -25,12 +24,9 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
-import { CodeAnswerEditor } from "@/components/CodeAnswerEditor";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { formatDuration, getQuestionTitle } from "@/lib/presets";
 import type {
-  AnswerMode,
-  CodeLanguage,
   MockQuestionState,
   MockTest,
   PaletteState,
@@ -728,52 +724,24 @@ export function TestRunner({ mockId }: { mockId: string }) {
 
             <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 text-xs font-medium dark:bg-slate-800">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCurrentState({ answerMode: "markdown" as AnswerMode })
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-                      currentState.answerMode === "markdown"
-                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100"
-                        : "text-slate-600 dark:text-slate-400"
-                    }`}
-                  >
-                    <NotebookPen className="h-3.5 w-3.5" />
-                    Structured Text / Markdown
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCurrentState({ answerMode: "code" as AnswerMode })
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-                      currentState.answerMode === "code"
-                        ? "bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100"
-                        : "text-slate-600 dark:text-slate-400"
-                    }`}
-                  >
-                    <Code2 className="h-3.5 w-3.5" />
-                    Code Editor
-                  </button>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#0A224E] dark:text-slate-100">
+                  <NotebookPen className="h-3.5 w-3.5 text-[#1557C0]" />
+                  <span>Your Answer (Markdown &amp; Code Blocks)</span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {currentState.answerMode === "markdown" && (
-                    <button
-                      type="button"
-                      onClick={() => setMarkdownPreview((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                        markdownPreview
-                          ? "border-[#1557C0]/30 bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
-                          : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                      }`}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      {markdownPreview ? "Edit" : "Preview"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMarkdownPreview((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                      markdownPreview
+                        ? "border-[#1557C0]/30 bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
+                        : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {markdownPreview ? "Write" : "Preview"}
+                  </button>
 
                   <button
                     type="button"
@@ -789,36 +757,39 @@ export function TestRunner({ mockId }: { mockId: string }) {
                 </div>
               </div>
 
-              {currentState.answerMode === "markdown" ? (
-                markdownPreview ? (
-                  <div className="min-h-[260px] rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950">
-                    {currentState.answerText.trim() ? (
-                      <MarkdownRenderer content={currentState.answerText} />
-                    ) : (
-                      <p className="text-xs text-slate-400">
-                        Nothing written yet.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <textarea
-                    value={currentState.answerText}
-                    onChange={(e) =>
-                      updateCurrentState({ answerText: e.target.value })
-                    }
-                    placeholder="Write your structured engineering answer here..."
-                    rows={12}
-                    className="w-full rounded-xl border border-slate-300 bg-white p-3.5 font-mono text-xs leading-relaxed text-[#0A224E] focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                )
+              {markdownPreview ? (
+                <div className="min-h-[260px] rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-950">
+                  {(currentState.answerText || currentState.answerCode).trim() ? (
+                    <MarkdownRenderer
+                      content={
+                        currentState.answerText ||
+                        `\`\`\`${currentState.codeLanguage}\n${currentState.answerCode}\n\`\`\``
+                      }
+                    />
+                  ) : (
+                    <p className="text-xs text-slate-400">
+                      Nothing written yet.
+                    </p>
+                  )}
+                </div>
               ) : (
-                <CodeAnswerEditor
-                  value={currentState.answerCode}
-                  language={currentState.codeLanguage}
-                  onChange={(val) => updateCurrentState({ answerCode: val })}
-                  onLanguageChange={(lang: CodeLanguage) =>
-                    updateCurrentState({ codeLanguage: lang })
+                <textarea
+                  value={
+                    currentState.answerText ||
+                    (currentState.answerCode
+                      ? `\`\`\`${currentState.codeLanguage}\n${currentState.answerCode}\n\`\`\``
+                      : "")
                   }
+                  onChange={(e) =>
+                    updateCurrentState({
+                      answerMode: "markdown",
+                      answerText: e.target.value,
+                      answerCode: "",
+                    })
+                  }
+                  placeholder="Write your explanation, derivations, or fenced ```cpp / ```python code blocks here..."
+                  rows={13}
+                  className="w-full rounded-xl border border-slate-300 bg-white p-3.5 font-mono text-xs leading-relaxed text-[#0A224E] focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               )}
 

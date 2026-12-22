@@ -260,6 +260,61 @@ export async function ensureInitialized(
       .run();
   }
 
+  // One-time migration of legacy topic IDs -> descriptive name-matched topic IDs & nested subtopics
+  const topicMigrateFlag = await db
+    .prepare("SELECT value FROM system_config WHERE key = 'migrate_topic_ids_v2'")
+    .first<{ value: string }>();
+  if (!topicMigrateFlag) {
+    const starterById = new Map(starterQuestions.map((s) => [s.id, s]));
+    const existingRows = await db
+      .prepare("SELECT id, topic_id, topic, subtopic FROM questions")
+      .all<{ id: string; topic_id: string; topic: string; subtopic: string }>();
+
+    const topicUpdates = (existingRows.results || [])
+      .map((row) => {
+        const starterMatch = starterById.get(row.id);
+        const meta = starterMatch
+          ? resolveTopicMetadata({
+              topicId: starterMatch.topicId,
+              topic: starterMatch.topic,
+            })
+          : resolveTopicMetadata({
+              topicId: row.topic_id,
+              topic: row.topic,
+            });
+        if (
+          meta.topicId !== row.topic_id ||
+          meta.topic !== row.topic ||
+          meta.subtopic !== row.subtopic
+        ) {
+          return db
+            .prepare(
+              "UPDATE questions SET topic_id = ?, topic = ?, subtopic = ?, for_swe = ?, for_quant = ? WHERE id = ?"
+            )
+            .bind(
+              meta.topicId,
+              meta.topic,
+              meta.subtopic,
+              meta.forSwe ? 1 : 0,
+              meta.forQuant ? 1 : 0,
+              row.id
+            );
+        }
+        return null;
+      })
+      .filter((stmt): stmt is D1PreparedStatement => stmt !== null);
+
+    for (let i = 0; i < topicUpdates.length; i += 25) {
+      await db.batch(topicUpdates.slice(i, i + 25));
+    }
+    await db
+      .prepare(
+        "INSERT OR REPLACE INTO system_config (key, value, updated_at) VALUES ('migrate_topic_ids_v2', '1', ?)"
+      )
+      .bind(now)
+      .run();
+  }
+
   isolateInitialized = true;
 }
 

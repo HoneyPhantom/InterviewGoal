@@ -2,6 +2,8 @@
 
 import {
   Archive,
+  Check,
+  Copy,
   Database,
   FileJson,
   FileText,
@@ -16,7 +18,6 @@ import { useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
-import { PeriodProgressionChart } from "@/components/PeriodProgressionChart";
 import { computeDashboardAnalytics } from "@/lib/analytics";
 import { formatDuration, getQuestionTitle } from "@/lib/presets";
 import type { QuestionRecord } from "@/types/domain";
@@ -29,6 +30,7 @@ export default function VaultPage() {
   const [tab, setTab] = useState<VaultTab>("mocks");
   const [mockSearch, setMockSearch] = useState("");
   const [questionSearch, setQuestionSearch] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(
     null
@@ -44,10 +46,12 @@ export default function VaultPage() {
     if (!term) return roleMocks;
     return roleMocks.filter(
       (m) =>
+        m.id.toLowerCase().includes(term) ||
         m.title.toLowerCase().includes(term) ||
         m.mockLevel.toLowerCase().includes(term) ||
         m.mode.toLowerCase().includes(term) ||
         (m.dailyDate || "").toLowerCase().includes(term) ||
+        m.questionIds.some((qid) => qid.toLowerCase().includes(term)) ||
         m.topics.some((t) => t.toLowerCase().includes(term))
     );
   }, [roleMocks, mockSearch]);
@@ -65,6 +69,8 @@ export default function VaultPage() {
     if (!term) return roleQuestions;
     return roleQuestions.filter(
       (q) =>
+        q.id.toLowerCase().includes(term) ||
+        q.topicId.toLowerCase().includes(term) ||
         q.question.toLowerCase().includes(term) ||
         q.idealAnswer.toLowerCase().includes(term) ||
         q.topic.toLowerCase().includes(term) ||
@@ -88,6 +94,12 @@ export default function VaultPage() {
     }
     return map;
   }, [analytics.mockProgression]);
+
+  const handleCopyId = async (id: string) => {
+    await navigator.clipboard.writeText(id);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+  };
 
   const handleDeleteMock = async (id: string) => {
     await fetch(`/api/mocks/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -153,161 +165,170 @@ export default function VaultPage() {
       </div>
 
       {tab === "mocks" && (
-        <div className="space-y-5">
-          <PeriodProgressionChart
-            mocks={mocks}
-            analyses={analyses}
-            role={activeRole}
-          />
-
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
-              <span className="text-xs font-bold text-[#0A224E] dark:text-white">
-                Mock Sessions ({filteredMocks.length})
-              </span>
-              <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="search"
-                  value={mockSearch}
-                  onChange={(e) => setMockSearch(e.target.value)}
-                  placeholder="Search mock title, topic, level..."
-                  className="w-60 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
-                />
-              </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950">
+            <span className="text-xs font-bold text-[#0A224E] dark:text-white">
+              Mock Sessions ({filteredMocks.length})
+            </span>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={mockSearch}
+                onChange={(e) => setMockSearch(e.target.value)}
+                placeholder="Search title, question ID, topic..."
+                className="w-64 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
+              />
             </div>
-
-            {filteredMocks.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500">
-                No {activeRole} mocks match your search.{" "}
-                <Link
-                  href="/create"
-                  className="font-bold text-[#1557C0] hover:underline"
-                >
-                  Create a mock
-                </Link>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950">
-                    <tr>
-                      <th className="px-4 py-3 font-bold">Mock</th>
-                      <th className="px-4 py-3 font-bold">Mode / Level</th>
-                      <th className="px-4 py-3 font-bold">Length</th>
-                      <th className="px-4 py-3 font-bold">Score &amp; Δ</th>
-                      <th className="px-4 py-3 font-bold">Accuracy</th>
-                      <th className="px-4 py-3 font-bold">Status</th>
-                      <th className="px-4 py-3 text-right font-bold">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredMocks.map((m) => {
-                      const delta = deltaByMockId.get(m.id);
-                      return (
-                        <tr key={m.id}>
-                          <td className="px-4 py-3">
-                            <div className="text-sm font-bold text-[#0A224E] dark:text-white">
-                              {m.title}
-                            </div>
-                            <div className="mt-0.5 text-xs text-slate-500">
-                              {new Date(m.createdAt).toLocaleDateString()}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase dark:bg-slate-800">
-                              {m.mode.replace("_", " ")}
-                            </span>{" "}
-                            <span className="text-xs text-slate-500">
-                              ({m.mockLevel})
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums">
-                            {m.questionIds.length}Q •{" "}
-                            {formatDuration(m.timeLimitSeconds)}
-                          </td>
-                          <td className="px-4 py-3 font-mono font-bold tabular-nums">
-                            {typeof m.overallScore === "number" ? (
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={
-                                    m.overallScore > 60
-                                      ? "text-[#0CA84B]"
-                                      : "text-[#F2541B]"
-                                  }
-                                >
-                                  {m.overallScore}/100
-                                </span>
-                                {delta !== undefined && delta !== 0 && (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[11px] ${
-                                      delta > 0
-                                        ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
-                                        : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
-                                    }`}
-                                  >
-                                    {delta > 0 ? `+${delta}` : delta}
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-mono tabular-nums">
-                            {typeof m.accuracyPercent === "number"
-                              ? `${m.accuracyPercent}%`
-                              : "—"}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                                m.status === "evaluated"
-                                  ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
-                                  : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
-                              }`}
-                            >
-                              {m.status.replace("_", " ")}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-2">
-                              {m.status === "evaluated" ||
-                              m.status === "submitted" ? (
-                                <Link
-                                  href={`/analysis?id=${encodeURIComponent(m.id)}`}
-                                  className="rounded-lg bg-[#1557C0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#10469E]"
-                                >
-                                  View Report
-                                </Link>
-                              ) : (
-                                <Link
-                                  href={`/test?id=${encodeURIComponent(m.id)}`}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0CA84B] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
-                                >
-                                  <Play className="h-3 w-3" />
-                                  Resume
-                                </Link>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMock(m.id)}
-                                className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </div>
+
+          {filteredMocks.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No {activeRole} mocks match your search.{" "}
+              <Link
+                href="/create"
+                className="font-bold text-[#1557C0] hover:underline"
+              >
+                Create a mock
+              </Link>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950">
+                  <tr>
+                    <th className="px-4 py-3 font-bold">Mock</th>
+                    <th className="px-4 py-3 font-bold">Question IDs</th>
+                    <th className="px-4 py-3 font-bold">Mode / Level</th>
+                    <th className="px-4 py-3 font-bold">Length</th>
+                    <th className="px-4 py-3 font-bold">Score &amp; Δ</th>
+                    <th className="px-4 py-3 font-bold">Accuracy</th>
+                    <th className="px-4 py-3 font-bold">Status</th>
+                    <th className="px-4 py-3 text-right font-bold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredMocks.map((m) => {
+                    const delta = deltaByMockId.get(m.id);
+                    return (
+                      <tr key={m.id}>
+                        <td className="px-4 py-3">
+                          <div className="text-sm font-bold text-[#0A224E] dark:text-white">
+                            {m.title}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {new Date(m.createdAt).toLocaleDateString()}
+                          </div>
+                        </td>
+                        <td className="max-w-xs px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {m.questionIds.map((qid) => (
+                              <button
+                                key={qid}
+                                type="button"
+                                onClick={() => handleCopyId(qid)}
+                                title="Click to copy Question ID"
+                                className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:bg-[#EEF4FF] hover:text-[#1557C0] dark:bg-slate-800 dark:text-slate-300"
+                              >
+                                {qid}
+                                {copiedId === qid && (
+                                  <Check className="h-2.5 w-2.5 text-[#0CA84B]" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold uppercase dark:bg-slate-800">
+                            {m.mode.replace("_", " ")}
+                          </span>{" "}
+                          <span className="text-xs text-slate-500">
+                            ({m.mockLevel})
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
+                          {m.questionIds.length}Q •{" "}
+                          {formatDuration(m.timeLimitSeconds)}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold tabular-nums whitespace-nowrap">
+                          {typeof m.overallScore === "number" ? (
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={
+                                  m.overallScore > 60
+                                    ? "text-[#0CA84B]"
+                                    : "text-[#F2541B]"
+                                }
+                              >
+                                {m.overallScore}/100
+                              </span>
+                              {delta !== undefined && delta !== 0 && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[11px] ${
+                                    delta > 0
+                                      ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                                      : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
+                                  }`}
+                                >
+                                  {delta > 0 ? `+${delta}` : delta}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono tabular-nums">
+                          {typeof m.accuracyPercent === "number"
+                            ? `${m.accuracyPercent}%`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              m.status === "evaluated"
+                                ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                                : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
+                            }`}
+                          >
+                            {m.status.replace("_", " ")}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {m.status === "evaluated" ||
+                            m.status === "submitted" ? (
+                              <Link
+                                href={`/analysis?id=${encodeURIComponent(m.id)}`}
+                                className="rounded-lg bg-[#1557C0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#10469E]"
+                              >
+                                View Report
+                              </Link>
+                            ) : (
+                              <Link
+                                href={`/test?id=${encodeURIComponent(m.id)}`}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0CA84B] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                              >
+                                <Play className="h-3 w-3" />
+                                Resume
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMock(m.id)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-[#FFF3EE] hover:text-[#F2541B]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -323,7 +344,7 @@ export default function VaultPage() {
                 type="search"
                 value={questionSearch}
                 onChange={(e) => setQuestionSearch(e.target.value)}
-                placeholder="Search question, answer, key points..."
+                placeholder="Search ID, question, topic, answer..."
                 className="w-64 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-900"
               />
             </div>
@@ -338,8 +359,9 @@ export default function VaultPage() {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-950">
                   <tr>
+                    <th className="px-4 py-3 font-bold">Question ID</th>
                     <th className="px-4 py-3 font-bold">Question</th>
-                    <th className="px-4 py-3 font-bold">Topic</th>
+                    <th className="px-4 py-3 font-bold">Topic &amp; Topic ID</th>
                     <th className="px-4 py-3 font-bold">Difficulty</th>
                     <th className="px-4 py-3 font-bold">Tracks</th>
                     <th className="px-4 py-3 font-bold">Avg Score</th>
@@ -351,6 +373,21 @@ export default function VaultPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredQuestions.map((q) => (
                     <tr key={q.id}>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyId(q.id)}
+                          title="Copy Question ID"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-bold text-[#0A224E] hover:border-[#1557C0]/40 hover:bg-[#EEF4FF] hover:text-[#1557C0] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {q.id}
+                          {copiedId === q.id ? (
+                            <Check className="h-3 w-3 text-[#0CA84B]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
+                      </td>
                       <td className="max-w-md px-4 py-3">
                         <div className="truncate text-sm font-semibold text-[#0A224E] dark:text-white">
                           {getQuestionTitle(q)}
@@ -366,7 +403,10 @@ export default function VaultPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                        {q.topic}
+                        <div className="font-medium">{q.topic}</div>
+                        <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                          {q.topicId}
+                        </div>
                       </td>
                       <td className="px-4 py-3 font-bold whitespace-nowrap">
                         {q.difficulty}{" "}

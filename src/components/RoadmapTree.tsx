@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  ChevronsDownUp,
-  ChevronsUpDown,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FolderTree,
   GitBranch,
   Layers,
@@ -13,8 +13,36 @@ import {
   Share2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import { getRoadmapForRole, LEAF_BY_ID } from "@/lib/roadmap";
+import {
+  getGroupLeafIds,
+  getRoadmapForRole,
+  LEAF_BY_ID,
+  type RoadmapSubtopicGroup,
+} from "@/lib/roadmap";
 import type { JobRole, QuestionRecord } from "@/types/domain";
+
+interface LeafStat {
+  count: number;
+  avgScore: number | null;
+  attempted: number;
+  avgMinutes: number | null;
+}
+
+function collectAllExpandableIds(role: JobRole): Set<string> {
+  const branches = getRoadmapForRole(role);
+  const ids = new Set<string>();
+  const walkGroup = (g: RoadmapSubtopicGroup) => {
+    ids.add(g.id);
+    if (g.children) {
+      for (const ch of g.children) walkGroup(ch);
+    }
+  };
+  for (const b of branches) {
+    ids.add(b.id);
+    for (const sg of b.subtopics) walkGroup(sg);
+  }
+  return ids;
+}
 
 export function RoadmapTree({
   role,
@@ -30,22 +58,14 @@ export function RoadmapTree({
   onLaunchTopicMock?: (leafId: string) => void;
 }) {
   const branches = useMemo(() => getRoadmapForRole(role), [role]);
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set(branches.map((b) => b.id))
+  const [expanded, setExpanded] = useState<Set<string>>(() =>
+    collectAllExpandableIds(role)
   );
   const [search, setSearch] = useState("");
   const [hideEmpty, setHideEmpty] = useState(false);
 
   const statsByLeaf = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        count: number;
-        avgScore: number | null;
-        attempted: number;
-        avgMinutes: number | null;
-      }
-    >();
+    const map = new Map<string, LeafStat>();
     const roleQuestions = questions.filter((q) =>
       role === "SDE/SWE" ? q.forSwe : q.forQuant
     );
@@ -80,15 +100,36 @@ export function RoadmapTree({
     return map;
   }, [questions, role]);
 
+  const computeAggregatedStats = (
+    leafIds: string[]
+  ): { qCount: number; strength: number | null } => {
+    const qCount = leafIds.reduce(
+      (sum, lid) => sum + (statsByLeaf.get(lid)?.count ?? 0),
+      0
+    );
+    const attemptedStats = leafIds
+      .map((lid) => statsByLeaf.get(lid))
+      .filter((st): st is LeafStat => Boolean(st && st.avgScore !== null));
+    const strength =
+      attemptedStats.length > 0
+        ? Math.round(
+            attemptedStats.reduce((sum, st) => sum + (st.avgScore ?? 0), 0) /
+              attemptedStats.length
+          )
+        : null;
+    return { qCount, strength };
+  };
+
   const roleSummary = useMemo(() => {
-    const allStats = branches.flatMap((b) =>
-      b.leafIds.map((lid) => statsByLeaf.get(lid))
+    const allIds = branches.flatMap((b) => b.leafIds);
+    const uniqueIds = Array.from(new Set(allIds));
+    const totalQuestions = uniqueIds.reduce(
+      (s, lid) => s + (statsByLeaf.get(lid)?.count ?? 0),
+      0
     );
-    const totalQuestions = allStats.reduce((s, st) => s + (st?.count ?? 0), 0);
-    const scoredLeaves = allStats.filter(
-      (st): st is NonNullable<typeof st> =>
-        Boolean(st && st.avgScore !== null)
-    );
+    const scoredLeaves = uniqueIds
+      .map((lid) => statsByLeaf.get(lid))
+      .filter((st): st is LeafStat => Boolean(st && st.avgScore !== null));
     const trackStrength =
       scoredLeaves.length > 0
         ? Math.round(
@@ -96,105 +137,318 @@ export function RoadmapTree({
               scoredLeaves.length
           )
         : null;
-    const totalTopics = branches.reduce((s, b) => s + b.leafIds.length, 0);
-    const coveredTopics = allStats.filter((st) => (st?.count ?? 0) > 0).length;
+    const totalTopics = uniqueIds.length;
+    const coveredTopics = uniqueIds.filter(
+      (lid) => (statsByLeaf.get(lid)?.count ?? 0) > 0
+    ).length;
     return { totalQuestions, trackStrength, totalTopics, coveredTopics };
   }, [branches, statsByLeaf]);
 
-  const toggleBranch = (id: string) => {
+  const toggleNode = (nodeId: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
       return next;
     });
   };
 
-  const expandAll = () => setExpanded(new Set(branches.map((b) => b.id)));
+  const expandAll = () => setExpanded(collectAllExpandableIds(role));
   const collapseAll = () => setExpanded(new Set());
 
   const searchLower = search.trim().toLowerCase();
 
-  return (
-    <div className="space-y-4">
-      {/* Eagle-View Summary & Controls */}
-      <div className="space-y-3 rounded-2xl border border-[#1557C0]/25 bg-[#EEF4FF]/60 p-4 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1557C0] text-white">
-              <FolderTree className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-base font-extrabold text-[#0A224E] dark:text-white">
-                {role} Eagle-View Topic Tree
+  const leafMatches = (leafId: string, ancestorTitles: string[]): boolean => {
+    const leaf = LEAF_BY_ID.get(leafId);
+    if (!leaf) return false;
+    const st = statsByLeaf.get(leaf.id);
+    if (hideEmpty && (!st || st.count === 0)) return false;
+    if (!searchLower) return true;
+    return (
+      leaf.id.toLowerCase().includes(searchLower) ||
+      leaf.label.toLowerCase().includes(searchLower) ||
+      leaf.subtopic.toLowerCase().includes(searchLower) ||
+      leaf.description.toLowerCase().includes(searchLower) ||
+      ancestorTitles.some((t) => t.toLowerCase().includes(searchLower))
+    );
+  };
+
+  const groupHasVisibleLeaves = (
+    group: RoadmapSubtopicGroup,
+    ancestorTitles: string[]
+  ): boolean => {
+    const titles = [...ancestorTitles, group.title, group.subtitle || ""];
+    if (group.leafIds?.some((lid) => leafMatches(lid, titles))) return true;
+    if (group.children?.some((ch) => groupHasVisibleLeaves(ch, titles)))
+      return true;
+    return false;
+  };
+
+  const renderStrengthBadge = (strength: number | null, compact = false) => (
+    <div className="flex items-center gap-2">
+      {!compact && (
+        <span className="text-[11px] font-semibold text-slate-500">
+          Strength
+        </span>
+      )}
+      <div
+        className={`h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800 ${
+          compact ? "w-16" : "w-20"
+        }`}
+      >
+        <div
+          className={`h-full rounded-full transition-all ${
+            strength === null
+              ? "bg-slate-300 dark:bg-slate-700"
+              : strength > 60
+                ? "bg-[#0CA84B]"
+                : "bg-[#F2541B]"
+          }`}
+          style={{ width: `${strength ?? 0}%` }}
+        />
+      </div>
+      <span
+        className={`w-14 text-right font-mono text-xs font-bold tabular-nums ${
+          strength === null
+            ? "text-slate-400"
+            : strength > 60
+              ? "text-[#0CA84B]"
+              : "text-[#F2541B]"
+        }`}
+      >
+        {strength !== null ? `${strength}/100` : "New"}
+      </span>
+    </div>
+  );
+
+  const renderLeafRow = (leafId: string) => {
+    const leaf = LEAF_BY_ID.get(leafId);
+    if (!leaf) return null;
+    const st: LeafStat = statsByLeaf.get(leaf.id) ?? {
+      count: 0,
+      avgScore: null,
+      attempted: 0,
+      avgMinutes: null,
+    };
+    const active = selectedLeafId === leaf.id;
+    const isShared = leaf.roles.length > 1;
+
+    return (
+      <div
+        key={leaf.id}
+        onClick={() => onSelectLeaf(leaf.id)}
+        className={`group relative flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 transition ${
+          active
+            ? "border-[#1557C0] bg-[#EEF4FF]/80 ring-1 ring-[#1557C0] dark:bg-[#1557C0]/15"
+            : "border-slate-200 bg-white hover:border-[#1557C0]/60 dark:border-slate-800 dark:bg-slate-900"
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute top-1/2 -left-4 h-0.5 w-4 bg-[#1557C0]/30"
+        />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-[#0A224E] dark:text-white">
+              {leaf.label}
+            </span>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {st.count} Qs
+            </span>
+            {st.avgMinutes !== null && (
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                ~{st.avgMinutes}m/Q
+              </span>
+            )}
+            {isShared && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF4FF] px-2 py-0.5 text-[11px] font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+                <Share2 className="h-3 w-3" />
+                SWE + Quant
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {leaf.id}
+            </code>
+            <span>{leaf.description}</span>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          {renderStrengthBadge(st.avgScore, false)}
+          {onLaunchTopicMock && st.count > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onLaunchTopicMock(leaf.id);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#1557C0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#10469E]"
+            >
+              <Play className="h-3 w-3" />
+              Mock
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderSubtopicGroup = (
+    group: RoadmapSubtopicGroup,
+    ancestorTitles: string[],
+    depth = 0
+  ) => {
+    if (!groupHasVisibleLeaves(group, ancestorTitles)) return null;
+    const titles = [...ancestorTitles, group.title, group.subtitle || ""];
+    const isGroupOpen = expanded.has(group.id) || Boolean(searchLower);
+    const groupLeafIds = getGroupLeafIds(group);
+    const { qCount, strength } = computeAggregatedStats(groupLeafIds);
+    const directLeaves = (group.leafIds ?? []).filter((lid) =>
+      leafMatches(lid, titles)
+    );
+
+    return (
+      <div
+        key={group.id}
+        className={`relative rounded-xl border ${
+          depth === 0
+            ? "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+            : "border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60"
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute top-5 -left-4 h-0.5 w-4 bg-[#1557C0]/30"
+        />
+
+        <button
+          type="button"
+          onClick={() => toggleNode(group.id)}
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/30"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {isGroupOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            )}
+            <div className="min-w-0">
+              <div
+                className={`font-bold ${
+                  depth === 0
+                    ? "text-[13px] text-[#0A224E] dark:text-slate-100"
+                    : "text-xs text-[#1557C0] dark:text-sky-300"
+                }`}
+              >
+                {group.title}
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <span>
-                  {roleSummary.coveredTopics}/{roleSummary.totalTopics} topics
-                  populated ({roleSummary.totalQuestions} Qs)
-                </span>
-                <span>•</span>
-                <span
-                  className={
-                    roleSummary.trackStrength === null
-                      ? "text-slate-500"
-                      : roleSummary.trackStrength > 60
-                        ? "text-[#0CA84B]"
-                        : "text-[#F2541B]"
-                  }
-                >
-                  Track Strength:{" "}
-                  {roleSummary.trackStrength !== null
-                    ? `${roleSummary.trackStrength}/100`
-                    : "Not graded yet"}
-                </span>
-              </div>
+              {group.subtitle && (
+                <div className="text-[11px] text-slate-500">
+                  {group.subtitle}
+                </div>
+              )}
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSelectLeaf("ALL")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              selectedLeafId === "ALL"
-                ? "bg-[#1557C0] text-white shadow-xs"
-                : "border border-[#1557C0]/30 bg-white text-[#1557C0] hover:bg-slate-50 dark:bg-slate-900 dark:text-sky-300"
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            All {role} Topics
-          </button>
+          <div className="flex shrink-0 items-center gap-2.5">
+            {renderStrengthBadge(strength, true)}
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 tabular-nums dark:bg-slate-800 dark:text-slate-300">
+              {qCount} Qs
+            </span>
+          </div>
+        </button>
+
+        {isGroupOpen && (
+          <div className="border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
+            <div className="flex flex-col space-y-2 border-l-2 border-[#1557C0]/25 pl-4">
+              {group.children?.map((child) =>
+                renderSubtopicGroup(child, titles, depth + 1)
+              )}
+              {directLeaves.map((lid) => renderLeafRow(lid))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Eagle View Summary & Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <FolderTree className="h-4 w-4 text-[#1557C0]" />
+            <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
+              {role} Roadmap &amp; Nested Topics Tree
+            </h3>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-lg bg-[#EEF4FF] px-2.5 py-1 font-mono font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+              {roleSummary.totalQuestions} Qs
+            </span>
+            <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {roleSummary.coveredTopics}/{roleSummary.totalTopics} Topics
+            </span>
+            {roleSummary.trackStrength !== null && (
+              <span
+                className={`rounded-lg px-2.5 py-1 font-mono font-bold ${
+                  roleSummary.trackStrength > 60
+                    ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                    : "bg-[#FFF3EE] text-[#F2541B] dark:bg-[#F2541B]/20 dark:text-orange-300"
+                }`}
+              >
+                Strength {roleSummary.trackStrength}/100
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Eagle-View Toolbar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
-              type="text"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter topics in tree..."
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs font-medium text-[#0A224E] focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              placeholder="Search topic or topicId..."
+              className="w-48 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-950"
             />
           </div>
 
           <button
             type="button"
             onClick={() => setHideEmpty((v) => !v)}
-            className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
               hideEmpty
-                ? "border-[#1557C0] bg-[#1557C0] text-white"
-                : "border-slate-300 bg-white text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                ? "border-[#1557C0] bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
+                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
             }`}
           >
-            {hideEmpty ? "Showing Active (>0 Qs)" : "Hide 0-Q Topics"}
+            <Layers className="h-3.5 w-3.5" />
+            {hideEmpty ? "Active Topics" : "Hide 0-Q"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectLeaf("ALL")}
+            className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              selectedLeafId === "ALL"
+                ? "bg-[#0A224E] text-white"
+                : "border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            }`}
+          >
+            All Topics
           </button>
 
           <button
             type="button"
             onClick={expandAll}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ChevronsUpDown className="h-3.5 w-3.5" />
             Expand All
@@ -203,7 +457,7 @@ export function RoadmapTree({
           <button
             type="button"
             onClick={collapseAll}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ChevronsDownUp className="h-3.5 w-3.5" />
             Eagle Summary
@@ -211,47 +465,19 @@ export function RoadmapTree({
         </div>
       </div>
 
-      {/* Tree Branches & Vertical Stacked Leaves (Down & Down) */}
+      {/* Vertical Stacked Pillars -> Subtopics -> Nested Child Subtopics -> Leaves */}
       <div className="space-y-3">
         {branches.map((branch) => {
           const isOpen = expanded.has(branch.id) || Boolean(searchLower);
-          const visibleLeaves = branch.leafIds
-            .map((lid) => LEAF_BY_ID.get(lid))
-            .filter((leaf): leaf is NonNullable<typeof leaf> => {
-              if (!leaf) return false;
-              const st = statsByLeaf.get(leaf.id);
-              if (hideEmpty && (!st || st.count === 0)) return false;
-              if (!searchLower) return true;
-              return (
-                leaf.label.toLowerCase().includes(searchLower) ||
-                leaf.description.toLowerCase().includes(searchLower) ||
-                branch.title.toLowerCase().includes(searchLower)
-              );
-            });
-
-          if ((searchLower || hideEmpty) && visibleLeaves.length === 0) {
+          const branchVisible = branch.subtopics.some((sg) =>
+            groupHasVisibleLeaves(sg, [branch.title, branch.subtitle])
+          );
+          if ((searchLower || hideEmpty) && !branchVisible) {
             return null;
           }
 
-          const branchQCount = branch.leafIds.reduce(
-            (sum, lid) => sum + (statsByLeaf.get(lid)?.count ?? 0),
-            0
-          );
-          const branchAttemptedStats = branch.leafIds
-            .map((lid) => statsByLeaf.get(lid))
-            .filter(
-              (st): st is NonNullable<typeof st> =>
-                Boolean(st && st.avgScore !== null)
-            );
-          const branchStrength =
-            branchAttemptedStats.length > 0
-              ? Math.round(
-                  branchAttemptedStats.reduce(
-                    (sum, st) => sum + (st.avgScore ?? 0),
-                    0
-                  ) / branchAttemptedStats.length
-                )
-              : null;
+          const { qCount: branchQCount, strength: branchStrength } =
+            computeAggregatedStats(branch.leafIds);
 
           return (
             <div
@@ -260,7 +486,7 @@ export function RoadmapTree({
             >
               <button
                 type="button"
-                onClick={() => toggleBranch(branch.id)}
+                onClick={() => toggleNode(branch.id)}
                 className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
@@ -281,38 +507,7 @@ export function RoadmapTree({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-3">
-                  {/* Branch Average Strength Bar */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-semibold text-slate-500">
-                      Strength
-                    </span>
-                    <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                      <div
-                        className={`h-full rounded-full ${
-                          branchStrength === null
-                            ? "bg-slate-300 dark:bg-slate-700"
-                            : branchStrength > 60
-                              ? "bg-[#0CA84B]"
-                              : "bg-[#F2541B]"
-                        }`}
-                        style={{
-                          width: `${branchStrength ?? 0}%`,
-                        }}
-                      />
-                    </div>
-                    <span
-                      className={`w-14 text-right font-mono text-xs font-bold tabular-nums ${
-                        branchStrength === null
-                          ? "text-slate-400"
-                          : branchStrength > 60
-                            ? "text-[#0CA84B]"
-                            : "text-[#F2541B]"
-                      }`}
-                    >
-                      {branchStrength !== null ? `${branchStrength}/100` : "New"}
-                    </span>
-                  </div>
-
+                  {renderStrengthBadge(branchStrength, false)}
                   <span className="rounded-full bg-slate-100 px-3 py-0.5 font-mono text-xs font-bold text-slate-700 tabular-nums dark:bg-slate-800 dark:text-slate-300">
                     {branchQCount} Qs
                   </span>
@@ -321,111 +516,10 @@ export function RoadmapTree({
 
               {isOpen && (
                 <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
-                  <div className="flex flex-col space-y-2 border-l-2 border-[#1557C0]/30 pl-4">
-                    {visibleLeaves.map((leaf) => {
-                      const st = statsByLeaf.get(leaf.id) ?? {
-                        count: 0,
-                        avgScore: null,
-                        attempted: 0,
-                        avgMinutes: null,
-                      };
-                      const active = selectedLeafId === leaf.id;
-                      const isShared = leaf.roles.length > 1;
-                      const strengthVal = st.avgScore;
-
-                      return (
-                        <div
-                          key={leaf.id}
-                          onClick={() => onSelectLeaf(leaf.id)}
-                          className={`group relative flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 transition ${
-                            active
-                              ? "border-[#1557C0] bg-[#EEF4FF]/80 ring-1 ring-[#1557C0] dark:bg-[#1557C0]/15"
-                              : "border-slate-200 bg-white hover:border-[#1557C0]/60 dark:border-slate-800 dark:bg-slate-900"
-                          }`}
-                        >
-                          {/* Tree horizontal connector tick */}
-                          <span
-                            aria-hidden="true"
-                            className="absolute top-1/2 -left-4 h-0.5 w-4 bg-[#1557C0]/30"
-                          />
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-[#0A224E] dark:text-white">
-                                {leaf.label}
-                              </span>
-                              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                {st.count} Qs
-                              </span>
-                              {st.avgMinutes !== null && (
-                                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                  ~{st.avgMinutes}m/Q
-                                </span>
-                              )}
-                              {isShared && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-[#EEF4FF] px-2 py-0.5 text-[11px] font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
-                                  <Share2 className="h-3 w-3" />
-                                  SWE + Quant
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                              {leaf.description}
-                            </p>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-3">
-                            {/* Per-Topic Average Strength Score */}
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] font-semibold text-slate-500">
-                                Avg Score:
-                              </span>
-                              <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                                <div
-                                  className={`h-full rounded-full transition-all ${
-                                    strengthVal === null
-                                      ? "bg-slate-300 dark:bg-slate-700"
-                                      : strengthVal > 60
-                                        ? "bg-[#0CA84B]"
-                                        : "bg-[#F2541B]"
-                                  }`}
-                                  style={{
-                                    width: `${strengthVal ?? 0}%`,
-                                  }}
-                                />
-                              </div>
-                              <span
-                                className={`w-16 text-right font-mono text-xs font-extrabold tabular-nums ${
-                                  strengthVal === null
-                                    ? "text-slate-400"
-                                    : strengthVal > 60
-                                      ? "text-[#0CA84B]"
-                                      : "text-[#F2541B]"
-                                }`}
-                              >
-                                {strengthVal !== null
-                                  ? `${strengthVal}/100`
-                                  : "New"}
-                              </span>
-                            </div>
-
-                            {onLaunchTopicMock && st.count > 0 && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onLaunchTopicMock(leaf.id);
-                                }}
-                                className="inline-flex items-center gap-1 rounded-xl bg-[#1557C0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#10469E]"
-                              >
-                                <Play className="h-3 w-3" />
-                                Mock
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="flex flex-col space-y-2.5 border-l-2 border-[#1557C0]/30 pl-4">
+                    {branch.subtopics.map((sg) =>
+                      renderSubtopicGroup(sg, [branch.title, branch.subtitle], 0)
+                    )}
                   </div>
                 </div>
               )}
