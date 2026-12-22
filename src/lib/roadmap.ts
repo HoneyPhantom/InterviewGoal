@@ -174,10 +174,10 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
   {
     id: "cuda-gpu-architecture-warps-roofline",
     label: "CUDA, GPU Warps, Memory Coalescing & Roofline",
-    subtopic: "High Performance Computing & Acceleration",
+    subtopic: "Hardware, GPU & Acceleration",
     description:
       "SM warps, SIMT divergence, shared memory bank conflicts, coalesced global loads & roofline intensity.",
-    roles: ["QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "parallel-computing-openmp-mpi-work-span",
@@ -190,10 +190,10 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
   {
     id: "fpga-hardware-pipelines-vhdl",
     label: "FPGA Low-Latency Hardware Pipelines & VHDL",
-    subtopic: "High Performance Computing & Acceleration",
+    subtopic: "Hardware, GPU & Acceleration",
     description:
       "RTL tick-to-trade pipelines, BRAM lookup tables, LUT/FF timing closure, AXI streams & deterministic jitter.",
-    roles: ["QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
 
   // === 2. NETWORKING, DISTRIBUTED SYSTEMS & DATA STORAGE ===
@@ -235,7 +235,7 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
     subtopic: "Distributed Systems > Consensus & Fault Tolerance",
     description:
       "Partitioned append-only logs, Kafka consumer offsets & ISR, GFS/HDFS chunk masters & exactly-once semantics.",
-    roles: ["SDE/SWE", "QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "scalable-system-design-caching-sharding",
@@ -243,7 +243,7 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
     subtopic: "Distributed Systems > High-Scale Web Architecture",
     description:
       "Consistent hashing, virtual nodes, Redis write-through/back caching, CDNs, token-bucket rate limiters & queues.",
-    roles: ["SDE/SWE", "QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "microservices-apis-idempotency-outbox",
@@ -285,7 +285,7 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
     subtopic: "Algorithms & Data Structures > Core Problem Solving",
     description:
       "Reservoir sampling, Bloom/Count-Min sketches, QuickSelect, skip lists, bitmasks & potential-method amortization.",
-    roles: ["SDE/SWE", "QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "streaming-sliding-windows-heaps-tries",
@@ -398,10 +398,10 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
   {
     id: "fixed-income-bonds-duration-swaps-rates",
     label: "Fixed Income, Yield Curves, Swaps & Vasicek/CIR",
-    subtopic: "Asset Pricing & Markets > Derivatives, Options & Fixed Income",
+    subtopic: "FinTech & Financial Domain Systems",
     description:
       "Zero-coupon bootstrapping, DV01/Macaulay/modified duration, convexity, IRS swaps & Vasicek/CIR/Hull-White short rates.",
-    roles: ["QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "portfolio-theory-markowitz-capm-factors",
@@ -428,7 +428,7 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
     roles: ["QuantDeveloper"],
   },
 
-  // === 6. PYTHON/R DATA STACK, SIGNAL PROCESSING & APPLIED AI ===
+  // === 6. PYTHON DATA STACK, SIGNAL PROCESSING & APPLIED AI ===
   {
     id: "python-internals-gil-asyncio-numpy-polars",
     label: "Python Internals (GIL/Asyncio), NumPy & Polars",
@@ -448,10 +448,10 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
   {
     id: "r-statsmodels-empirical-modeling",
     label: "R, Statsmodels, Panel Regression & Diagnostics",
-    subtopic: "Quant Data Stack & Signal Tooling",
+    subtopic: "Data Tooling & Statistical Modeling",
     description:
       "R vectorized data.table/dplyr, statsmodels OLS/GLM Newey-West HAC standard errors, panel fixed-effects & ANOVA.",
-    roles: ["QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
   {
     id: "machine-learning-boosting-causal-cuped",
@@ -472,10 +472,10 @@ export const ROADMAP_LEAVES: RoadmapLeaf[] = [
   {
     id: "reinforcement-learning-mdp-ppo-trading",
     label: "Reinforcement Learning (MDP, Q-Learning, PPO) in Finance",
-    subtopic: "AI & ML Engineering > Deep Learning, Sequence & Scaling",
+    subtopic: "AI & ML Engineering > Reinforcement Learning",
     description:
       "Bellman equations, Double Q-Learning, policy gradients/GAE, PPO clipping, exploration UCB/Thompson & backtest slippage traps.",
-    roles: ["QuantDeveloper"],
+    roles: ["SDE/SWE"],
   },
 
   // === 7. FULL-STACK PRODUCT ENGINEERING, OPS & BEHAVIORAL ===
@@ -539,7 +539,7 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
   makeBranch({
     id: "pillar-cpp-os-hpc",
     title: "1. Low-Latency C++, Architecture, OS & HPC",
-    subtitle: "Modern C++, Memory Layout, Linux/Atomics & Kernel Bypass / GPU / FPGA",
+    subtitle: "Modern C++, Memory Layout, Linux/Atomics & Kernel Bypass HPC",
     subtopics: [
       {
         id: "subtopic-modern-cpp",
@@ -598,19 +598,17 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
       },
       {
         id: "subtopic-hpc-hardware",
-        title: "High Performance Computing, CUDA & FPGA",
+        title: "High Performance Computing & Kernel Bypass",
         leafIds: [
           "kernel-bypass-dpdk-rdma-efvi",
-          "cuda-gpu-architecture-warps-roofline",
           "parallel-computing-openmp-mpi-work-span",
-          "fpga-hardware-pipelines-vhdl",
         ],
       },
     ],
   }),
   makeBranch({
     id: "pillar-networking-distributed-db",
-    title: "2. Networking, Market Feeds, Distributed Systems & SQL",
+    title: "2. Networking, Market Feeds, Distributed Consensus & SQL",
     subtitle: "TCP/UDP/FIX/ITCH, Consensus & Storage Engines",
     subtopics: [
       {
@@ -623,12 +621,8 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
       },
       {
         id: "subtopic-distributed-core",
-        title: "Distributed Systems & Storage",
-        leafIds: [
-          "distributed-consensus-cap-raft-paxos",
-          "distributed-storage-gfs-s3-kafka-streams",
-          "scalable-system-design-caching-sharding",
-        ],
+        title: "Distributed Consensus & Fault Tolerance",
+        leafIds: ["distributed-consensus-cap-raft-paxos"],
       },
       {
         id: "subtopic-databases-sql",
@@ -705,7 +699,7 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
   makeBranch({
     id: "pillar-finance-microstructure-risk",
     title: "4. Financial Theory, Microstructure, Econometrics & Risk",
-    subtitle: "LOBs, Derivatives, Fixed Income, Time Series & VaR/CVaR",
+    subtitle: "LOBs, Derivatives, Portfolio Theory, Econometrics & VaR/CVaR",
     subtopics: [
       {
         id: "subtopic-microstructure-execution",
@@ -721,11 +715,8 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
         children: [
           {
             id: "nested-derivatives-rates",
-            title: "Derivatives (Options/Greeks) & Fixed Income",
-            leafIds: [
-              "derivatives-options-black-scholes-greeks",
-              "fixed-income-bonds-duration-swaps-rates",
-            ],
+            title: "Derivatives, Options, Volatility & Greeks",
+            leafIds: ["derivatives-options-black-scholes-greeks"],
           },
           {
             id: "nested-portfolio-econometrics",
@@ -746,44 +737,31 @@ export const QUANT_ROADMAP_TREE: RoadmapBranch[] = [
   }),
   makeBranch({
     id: "pillar-dsa-python-quant-ai",
-    title: "5. DSA, Python/R Tooling, Signals & Quant AI",
-    subtitle: "Algorithms, Python/Polars, Signal Processing, ML/DL & Financial RL",
+    title: "5. DSA, Python Tooling, Signals & Quant AI",
+    subtitle: "Algorithms, Python/Polars, Signal Processing & ML/DL Systems",
     subtopics: [
       {
         id: "subtopic-dsa-quant",
         title: "Data Structures & Streaming Algorithms",
         leafIds: [
           "core-dsa-arrays-trees-graphs-dp",
-          "randomized-bit-amortized-algorithms",
           "streaming-sliding-windows-heaps-tries",
         ],
       },
       {
         id: "subtopic-python-r-signals",
-        title: "Python/NumPy/Polars, R & Signal Processing",
+        title: "Python/NumPy/Polars & Signal Processing",
         leafIds: [
           "python-internals-gil-asyncio-numpy-polars",
           "signal-processing-fourier-kalman-filter",
-          "r-statsmodels-empirical-modeling",
         ],
       },
       {
         id: "subtopic-quant-ai-ml",
-        title: "Machine Learning, Deep Learning & Reinforcement Learning",
-        children: [
-          {
-            id: "nested-ml-dl",
-            title: "ML, Boosting, Causal A/B & Sequence Transformers",
-            leafIds: [
-              "machine-learning-boosting-causal-cuped",
-              "deep-learning-rnn-lstm-transformers",
-            ],
-          },
-          {
-            id: "nested-fin-rl",
-            title: "Reinforcement Learning in Quantitative Trading",
-            leafIds: ["reinforcement-learning-mdp-ppo-trading"],
-          },
+        title: "Machine Learning, Boosting & Deep Learning",
+        leafIds: [
+          "machine-learning-boosting-causal-cuped",
+          "deep-learning-rnn-lstm-transformers",
         ],
       },
     ],
@@ -802,7 +780,7 @@ export const SWE_ROADMAP_TREE: RoadmapBranch[] = [
         children: [
           {
             id: "swe-nested-graphs-dp",
-            title: "Arrays, Trees, Shortest Paths & Dynamic Programming",
+            title: "Arrays, Trees, Shortest Paths, Randomized & DP",
             leafIds: [
               "core-dsa-arrays-trees-graphs-dp",
               "randomized-bit-amortized-algorithms",
@@ -824,8 +802,8 @@ export const SWE_ROADMAP_TREE: RoadmapBranch[] = [
   }),
   makeBranch({
     id: "swe-pillar-systems-cpp",
-    title: "2. Systems, C++, Concurrency & Memory",
-    subtitle: "Modern C++, CPU Cache Layout, OS Internals & Lock-Free Concurrency",
+    title: "2. Systems, C++, Concurrency & Hardware",
+    subtitle: "Modern C++, CPU Cache Layout, OS Internals, Lock-Free & GPU/FPGA",
     subtopics: [
       {
         id: "swe-sub-cpp",
@@ -859,6 +837,14 @@ export const SWE_ROADMAP_TREE: RoadmapBranch[] = [
           "ipc-shared-memory-mmap-zerocopy",
           "multithreading-mutexes-thread-pools",
           "lock-free-ring-buffers-atomics-memory-order",
+        ],
+      },
+      {
+        id: "swe-sub-hardware-gpu",
+        title: "GPU Acceleration & FPGA Hardware Pipelines",
+        leafIds: [
+          "cuda-gpu-architecture-warps-roofline",
+          "fpga-hardware-pipelines-vhdl",
         ],
       },
     ],
@@ -904,31 +890,33 @@ export const SWE_ROADMAP_TREE: RoadmapBranch[] = [
   }),
   makeBranch({
     id: "swe-pillar-fullstack-ai",
-    title: "4. Full-Stack, Python Internals & Applied AI",
-    subtitle: "React/Next.js, Async Python & ML/Deep Learning Engineering",
+    title: "4. Full-Stack, Data Modeling & Applied AI/RL",
+    subtitle: "React/Next.js, Async Python, R Modeling & ML/DL/RL Systems",
     subtopics: [
       {
         id: "swe-sub-web-py",
-        title: "Frontend Performance & Python Internals",
+        title: "Frontend Performance, Python & R Statistical Modeling",
         leafIds: [
           "frontend-react-nextjs-web-performance",
           "python-internals-gil-asyncio-numpy-polars",
+          "r-statsmodels-empirical-modeling",
         ],
       },
       {
         id: "swe-sub-ai-ml",
-        title: "Applied ML & Deep Learning Systems",
+        title: "Applied ML, Deep Learning & Reinforcement Learning",
         leafIds: [
           "machine-learning-boosting-causal-cuped",
           "deep-learning-rnn-lstm-transformers",
+          "reinforcement-learning-mdp-ppo-trading",
         ],
       },
     ],
   }),
   makeBranch({
     id: "swe-pillar-craft",
-    title: "5. Engineering Craft, Testing & Behavioral",
-    subtitle: "Observability, CI/CD, Postmortems & Engineering Trade-offs",
+    title: "5. Engineering Craft, Domain Systems & Behavioral",
+    subtitle: "Observability, CI/CD, Fixed Income Systems & Trade-offs",
     subtopics: [
       {
         id: "swe-sub-ops-behavioral",
@@ -937,6 +925,11 @@ export const SWE_ROADMAP_TREE: RoadmapBranch[] = [
           "testing-cicd-opentelemetry-observability",
           "behavioral-postmortems-tradeoffs",
         ],
+      },
+      {
+        id: "swe-sub-fintech-domain",
+        title: "Financial & Fixed Income Systems",
+        leafIds: ["fixed-income-bonds-duration-swaps-rates"],
       },
     ],
   }),

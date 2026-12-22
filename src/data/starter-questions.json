@@ -111,8 +111,7 @@
     "difficulty": "Hard",
     "solveTimeMinutes": 15,
     "roles": [
-      "SDE/SWE",
-      "QuantDeveloper"
+      "SDE/SWE"
     ],
     "initialDaily": true,
     "question": "Design a distributed rate limiter protecting an exchange gateway API at 500k req/sec across multiple PoPs. Address consistency vs latency trade-offs and hot-key mitigation.",
@@ -297,7 +296,7 @@
       "SDE/SWE",
       "QuantDeveloper"
     ],
-    "initialDaily": false,
+    "initialDaily": true,
     "question": "Why do exchanges broadcast L3 market data over UDP multicast instead of TCP? Walk through how a lock-free A/B feed arbitration loop handles a dropped sequence number on Feed A, and what happens if both feeds drop the same packet.",
     "idealAnswer": "UDP multicast replicates one packet at network switches/routers, providing constant fan-out fairness across all participants without per-subscriber server overhead, TCP ACKs, retransmission stalls, or head-of-line blocking. In A/B arbitration, a single pinned thread polls both Feed A and Feed B sockets (zero locks) while tracking next_seq: drop packets with seq < next_seq (duplicates), apply seq == next_seq and drain any contiguous buffered packets, and park seq > next_seq in a small pre-allocated reorder buffer until the healthy feed fills the gap. If both feeds drop the same sequence number, immediately mark the order book stale (pull/halt quotes), buffer live increments, and trigger TCP replay or snapshot recovery.",
     "keyPoints": [

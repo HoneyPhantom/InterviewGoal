@@ -315,6 +315,54 @@ export async function ensureInitialized(
       .run();
   }
 
+  // One-time migration moving removed Quant topics to SDE/SWE-only & keeping Quant daily batch at 8 Qs
+  const scopeMigrateFlag = await db
+    .prepare("SELECT value FROM system_config WHERE key = 'migrate_quant_swe_scope_v3'")
+    .first<{ value: string }>();
+  if (!scopeMigrateFlag) {
+    const movedToSweOnly = [
+      "fpga-hardware-pipelines-vhdl",
+      "r-statsmodels-empirical-modeling",
+      "distributed-storage-gfs-s3-kafka-streams",
+      "reinforcement-learning-mdp-ppo-trading",
+      "cuda-gpu-architecture-warps-roofline",
+      "scalable-system-design-caching-sharding",
+      "fixed-income-bonds-duration-swaps-rates",
+      "randomized-bit-amortized-algorithms",
+    ];
+    const scopeUpdates = movedToSweOnly.map((tid) => {
+      const meta = resolveTopicMetadata({ topicId: tid, topic: tid });
+      return db
+        .prepare(
+          "UPDATE questions SET for_swe = ?, for_quant = ?, subtopic = ? WHERE topic_id = ?"
+        )
+        .bind(meta.forSwe ? 1 : 0, meta.forQuant ? 1 : 0, meta.subtopic, tid);
+    });
+    if (scopeUpdates.length > 0) {
+      await db.batch(scopeUpdates);
+    }
+
+    const q6Row = await db
+      .prepare("SELECT daily_date FROM questions WHERE id = 'q6'")
+      .first<{ daily_date: string | null }>();
+    const q15Row = await db
+      .prepare("SELECT daily_date FROM questions WHERE id = 'q15'")
+      .first<{ daily_date: string | null }>();
+    if (q6Row?.daily_date && !q15Row?.daily_date) {
+      await db
+        .prepare("UPDATE questions SET daily_date = ? WHERE id = 'q15'")
+        .bind(q6Row.daily_date)
+        .run();
+    }
+
+    await db
+      .prepare(
+        "INSERT OR REPLACE INTO system_config (key, value, updated_at) VALUES ('migrate_quant_swe_scope_v3', '1', ?)"
+      )
+      .bind(now)
+      .run();
+  }
+
   isolateInitialized = true;
 }
 
