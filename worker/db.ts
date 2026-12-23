@@ -1,17 +1,29 @@
 import starterQuestions from "../src/data/starter-questions.json";
+import {
+  DEFAULT_GEMINI_MODEL,
+  isValidGeminiModel,
+  type RestrictedQuotaKey,
+} from "../src/lib/gemini-models";
 import { resolveTopicMetadata } from "../src/lib/roadmap";
 import type {
+  AdminUserOverview,
   AnalysisReport,
   AppSettings,
   JobRole,
   MistakeCategory,
   MockTest,
   QuestionRecord,
+  RoadmapNote,
+  RoadmapNoteScopeType,
+  UserModelQuota,
   UserProfile,
 } from "../src/types/domain";
 import { hashPin } from "./auth";
 
 let isolateInitialized = false;
+
+export const USER_SELECT_COLS =
+  "id, username, is_admin, default_role, created_at, neon_daily_limit, hydrogen_daily_limit, neon_used_count, hydrogen_used_count, quota_usage_date";
 
 export async function ensureInitialized(
   db: D1Database,
@@ -27,7 +39,12 @@ export async function ensureInitialized(
       pin_hash TEXT NOT NULL,
       is_admin INTEGER NOT NULL DEFAULT 0,
       default_role TEXT NOT NULL DEFAULT 'QuantDeveloper',
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      neon_daily_limit INTEGER NOT NULL DEFAULT 0,
+      hydrogen_daily_limit INTEGER NOT NULL DEFAULT 0,
+      neon_used_count INTEGER NOT NULL DEFAULT 0,
+      hydrogen_used_count INTEGER NOT NULL DEFAULT 0,
+      quota_usage_date TEXT NOT NULL DEFAULT ''
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
@@ -121,12 +138,33 @@ export async function ensureInitialized(
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS roadmap_notes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL,
+      scope_type TEXT NOT NULL CHECK(scope_type IN ('branch', 'subtopic', 'leaf')),
+      scope_id TEXT NOT NULL,
+      scope_label TEXT NOT NULL,
+      heading TEXT NOT NULL,
+      content TEXT NOT NULL,
+      view_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_scope ON roadmap_notes(role, scope_id, updated_at DESC)"
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_user ON roadmap_notes(user_id, updated_at DESC)"
+    ),
   ]);
 
-  // Idempotent column check for existing D1 databases before 0002
-  const colRes = await db
-    .prepare("PRAGMA table_info(questions)")
-    .all<{ name: string }>();
+  // Idempotent column checks for existing D1 databases before 0002 / 0003
+  const [colRes, userColRes] = await Promise.all([
+    db.prepare("PRAGMA table_info(questions)").all<{ name: string }>(),
+    db.prepare("PRAGMA table_info(users)").all<{ name: string }>(),
+  ]);
   const hasSolveCol = (colRes.results || []).some(
     (col) => col.name === "solve_time_seconds"
   );
@@ -136,6 +174,22 @@ export async function ensureInitialized(
         "ALTER TABLE questions ADD COLUMN solve_time_seconds INTEGER NOT NULL DEFAULT 600"
       )
       .run();
+  }
+
+  const userColNames = new Set((userColRes.results || []).map((c) => c.name));
+  const missingUserCols: Array<[string, string]> = [
+    ["neon_daily_limit", "INTEGER NOT NULL DEFAULT 0"],
+    ["hydrogen_daily_limit", "INTEGER NOT NULL DEFAULT 0"],
+    ["neon_used_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["hydrogen_used_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["quota_usage_date", "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [colName, colDef] of missingUserCols) {
+    if (!userColNames.has(colName)) {
+      await db
+        .prepare(`ALTER TABLE users ADD COLUMN ${colName} ${colDef}`)
+        .run();
+    }
   }
 
   // Ensure admin user exists
@@ -148,7 +202,10 @@ export async function ensureInitialized(
     const adminHash = await hashPin(adminPin, "admin");
     await db
       .prepare(
-        "INSERT OR IGNORE INTO users (id, username, pin_hash, is_admin, default_role, created_at) VALUES (?, 'admin', ?, 1, 'QuantDeveloper', ?)"
+        `INSERT OR IGNORE INTO users (
+          id, username, pin_hash, is_admin, default_role, created_at,
+          neon_daily_limit, hydrogen_daily_limit
+        ) VALUES (?, 'admin', ?, 1, 'QuantDeveloper', ?, 50, 50)`
       )
       .bind("user_admin", adminHash, now)
       .run();
@@ -363,6 +420,24 @@ export async function ensureInitialized(
       .run();
   }
 
+  // One-time migration granting admin initial Neon & Hydrogen quotas
+  const adminQuotaFlag = await db
+    .prepare("SELECT value FROM system_config WHERE key = 'migrate_admin_limits_v4'")
+    .first<{ value: string }>();
+  if (!adminQuotaFlag) {
+    await db.batch([
+      db
+        .prepare(
+          "UPDATE users SET neon_daily_limit = 50, hydrogen_daily_limit = 50 WHERE username = 'admin' AND neon_daily_limit = 0 AND hydrogen_daily_limit = 0"
+        ),
+      db
+        .prepare(
+          "INSERT OR REPLACE INTO system_config (key, value, updated_at) VALUES ('migrate_admin_limits_v4', '1', ?)"
+        )
+        .bind(now),
+    ]);
+  }
+
   isolateInitialized = true;
 }
 
@@ -395,12 +470,37 @@ export async function saveSystemGeminiKey(
     .run();
 }
 
+export function extractQuotaFromRow(row: {
+  neon_daily_limit?: number | null;
+  hydrogen_daily_limit?: number | null;
+  neon_used_count?: number | null;
+  hydrogen_used_count?: number | null;
+  quota_usage_date?: string | null;
+}): UserModelQuota {
+  const today = new Date().toISOString().slice(0, 10);
+  const sameDay = String(row.quota_usage_date || "") === today;
+  return {
+    neonDailyLimit: Math.max(0, Number(row.neon_daily_limit ?? 0)),
+    hydrogenDailyLimit: Math.max(0, Number(row.hydrogen_daily_limit ?? 0)),
+    neonUsedToday: sameDay ? Math.max(0, Number(row.neon_used_count ?? 0)) : 0,
+    hydrogenUsedToday: sameDay
+      ? Math.max(0, Number(row.hydrogen_used_count ?? 0))
+      : 0,
+    quotaDate: today,
+  };
+}
+
 export function mapUserRow(row: {
   id: string;
   username: string;
   is_admin: number;
   default_role: string;
   created_at: string;
+  neon_daily_limit?: number | null;
+  hydrogen_daily_limit?: number | null;
+  neon_used_count?: number | null;
+  hydrogen_used_count?: number | null;
+  quota_usage_date?: string | null;
 }): UserProfile {
   return {
     id: row.id,
@@ -409,6 +509,7 @@ export function mapUserRow(row: {
     defaultRole:
       row.default_role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper",
     createdAt: row.created_at,
+    modelQuota: extractQuotaFromRow(row),
   };
 }
 
@@ -428,8 +529,11 @@ export async function getUserSettings(
       theme: string;
     }>();
 
+  const savedModel = row?.gemini_model;
   return {
-    geminiModel: row?.gemini_model || "gemini-3.5-flash-lite",
+    geminiModel: isValidGeminiModel(savedModel)
+      ? savedModel!
+      : DEFAULT_GEMINI_MODEL,
     defaultRole:
       row?.default_role === "SDE/SWE"
         ? "SDE/SWE"
@@ -569,3 +673,120 @@ export function mapAnalysisRow(r: Record<string, unknown>): AnalysisReport {
     ),
   };
 }
+
+export async function recordUserModelUsage(
+  db: D1Database,
+  userId: string,
+  quotaKey: RestrictedQuotaKey
+): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  if (quotaKey === "neon") {
+    await db
+      .prepare(
+        `UPDATE users SET
+          neon_used_count = CASE WHEN quota_usage_date = ? THEN neon_used_count + 1 ELSE 1 END,
+          hydrogen_used_count = CASE WHEN quota_usage_date = ? THEN hydrogen_used_count ELSE 0 END,
+          quota_usage_date = ?
+        WHERE id = ?`
+      )
+      .bind(today, today, today, userId)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `UPDATE users SET
+          hydrogen_used_count = CASE WHEN quota_usage_date = ? THEN hydrogen_used_count + 1 ELSE 1 END,
+          neon_used_count = CASE WHEN quota_usage_date = ? THEN neon_used_count ELSE 0 END,
+          quota_usage_date = ?
+        WHERE id = ?`
+      )
+      .bind(today, today, today, userId)
+      .run();
+  }
+}
+
+export async function getAdminUsersOverview(
+  db: D1Database
+): Promise<AdminUserOverview[]> {
+  const res = await db
+    .prepare(
+      `SELECT
+        u.id, u.username, u.is_admin, u.default_role, u.created_at,
+        u.neon_daily_limit, u.hydrogen_daily_limit, u.neon_used_count, u.hydrogen_used_count, u.quota_usage_date,
+        us.gemini_model,
+        COUNT(m.id) AS total_mocks,
+        COALESCE(SUM(CASE WHEN m.status = 'evaluated' THEN 1 ELSE 0 END), 0) AS mocks_completed,
+        AVG(CASE WHEN m.overall_score IS NOT NULL THEN m.overall_score END) AS avg_mock_score,
+        MAX(m.created_at) AS last_active_at
+      FROM users u
+      LEFT JOIN user_settings us ON us.user_id = u.id
+      LEFT JOIN mocks m ON m.user_id = u.id
+      GROUP BY u.id
+      ORDER BY u.is_admin DESC, u.created_at ASC`
+    )
+    .all<Record<string, unknown>>();
+
+  return (res.results || []).map((r) => ({
+    id: String(r.id),
+    username: String(r.username),
+    isAdmin: Number(r.is_admin) === 1,
+    defaultRole: (r.default_role === "SDE/SWE"
+      ? "SDE/SWE"
+      : "QuantDeveloper") as JobRole,
+    createdAt: String(r.created_at),
+    geminiModel: isValidGeminiModel(
+      r.gemini_model ? String(r.gemini_model) : undefined
+    )
+      ? String(r.gemini_model)
+      : DEFAULT_GEMINI_MODEL,
+    mocksCompleted: Number(r.mocks_completed ?? 0),
+    totalMocks: Number(r.total_mocks ?? 0),
+    avgMockScore:
+      r.avg_mock_score !== null && r.avg_mock_score !== undefined
+        ? Math.round(Number(r.avg_mock_score))
+        : null,
+    lastActiveAt: r.last_active_at ? String(r.last_active_at) : null,
+    modelQuota: extractQuotaFromRow({
+      neon_daily_limit: Number(r.neon_daily_limit ?? 0),
+      hydrogen_daily_limit: Number(r.hydrogen_daily_limit ?? 0),
+      neon_used_count: Number(r.neon_used_count ?? 0),
+      hydrogen_used_count: Number(r.hydrogen_used_count ?? 0),
+      quota_usage_date: r.quota_usage_date ? String(r.quota_usage_date) : "",
+    }),
+  }));
+}
+
+export function mapRoadmapNoteRow(r: Record<string, unknown>): RoadmapNote {
+  const scopeRaw = String(r.scope_type || "leaf");
+  const scopeType: RoadmapNoteScopeType =
+    scopeRaw === "branch" || scopeRaw === "subtopic" ? scopeRaw : "leaf";
+  return {
+    id: String(r.id),
+    userId: String(r.user_id),
+    username: String(r.username),
+    role: (r.role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper") as JobRole,
+    scopeType,
+    scopeId: String(r.scope_id),
+    scopeLabel: String(r.scope_label),
+    heading: String(r.heading),
+    content: String(r.content),
+    viewCount: Number(r.view_count ?? 0),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+export async function getRoadmapNotes(
+  db: D1Database
+): Promise<RoadmapNote[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, user_id, username, role, scope_type, scope_id, scope_label, heading, content, view_count, created_at, updated_at
+       FROM roadmap_notes
+       ORDER BY updated_at DESC, created_at DESC
+       LIMIT 500`
+    )
+    .all<Record<string, unknown>>();
+  return (res.results || []).map(mapRoadmapNoteRow);
+}
+

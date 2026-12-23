@@ -13,6 +13,7 @@ import type {
   JobRole,
   MockTest,
   QuestionRecord,
+  RoadmapNote,
   UserProfile,
 } from "@/types/domain";
 
@@ -27,6 +28,7 @@ export interface BootstrapData {
   questions: QuestionRecord[];
   mocks: MockTest[];
   analyses: AnalysisReport[];
+  roadmapNotes?: RoadmapNote[];
   dailyByRole: Record<JobRole, DailyDropInfo>;
   geminiConfigured: boolean;
 }
@@ -40,6 +42,7 @@ interface AppContextValue {
   questions: QuestionRecord[];
   mocks: MockTest[];
   analyses: AnalysisReport[];
+  roadmapNotes: RoadmapNote[];
   dailyByRole: Record<JobRole, DailyDropInfo>;
   geminiConfigured: boolean;
   setActiveRole: (role: JobRole) => void;
@@ -50,6 +53,9 @@ interface AppContextValue {
     qId: string,
     patch: Partial<QuestionRecord>
   ) => void;
+  upsertRoadmapNoteLocal: (note: RoadmapNote) => void;
+  removeRoadmapNoteLocal: (noteId: string) => void;
+  patchNoteViewLocal: (noteId: string, viewCount: number) => void;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -72,6 +78,7 @@ const AppContext = createContext<AppContextValue>({
   questions: [],
   mocks: [],
   analyses: [],
+  roadmapNotes: [],
   dailyByRole: EMPTY_DAILY,
   geminiConfigured: false,
   setActiveRole: () => {},
@@ -79,6 +86,9 @@ const AppContext = createContext<AppContextValue>({
   applyBootstrap: () => {},
   logout: async () => {},
   patchQuestionLocal: () => {},
+  upsertRoadmapNoteLocal: () => {},
+  removeRoadmapNoteLocal: () => {},
+  patchNoteViewLocal: () => {},
 });
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -163,6 +173,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const upsertRoadmapNoteLocal = useCallback((note: RoadmapNote) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const list = prev.roadmapNotes ?? [];
+      const exists = list.some((n) => n.id === note.id);
+      return {
+        ...prev,
+        roadmapNotes: exists
+          ? list.map((n) => (n.id === note.id ? note : n))
+          : [note, ...list],
+      };
+    });
+  }, []);
+
+  const removeRoadmapNoteLocal = useCallback((noteId: string) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        roadmapNotes: (prev.roadmapNotes ?? []).filter((n) => n.id !== noteId),
+      };
+    });
+  }, []);
+
+  const patchNoteViewLocal = useCallback((noteId: string, viewCount: number) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        roadmapNotes: (prev.roadmapNotes ?? []).map((n) =>
+          n.id === noteId ? { ...n, viewCount } : n
+        ),
+      };
+    });
+  }, []);
+
   return (
     <AppContext.Provider
       value={{
@@ -174,6 +220,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         questions: data?.questions ?? [],
         mocks: data?.mocks ?? [],
         analyses: data?.analyses ?? [],
+        roadmapNotes: data?.roadmapNotes ?? [],
         dailyByRole: data?.dailyByRole ?? EMPTY_DAILY,
         geminiConfigured: data?.geminiConfigured ?? false,
         setActiveRole,
@@ -181,6 +228,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyBootstrap,
         logout,
         patchQuestionLocal,
+        upsertRoadmapNoteLocal,
+        removeRoadmapNoteLocal,
+        patchNoteViewLocal,
       }}
     >
       {children}

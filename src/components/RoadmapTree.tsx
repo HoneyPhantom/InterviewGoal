@@ -11,12 +11,19 @@ import {
   Play,
   Search,
   Share2,
+  StickyNote,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useApp } from "@/components/AppContext";
+import {
+  RoadmapNotesModal,
+  type RoadmapNoteTarget,
+} from "@/components/RoadmapNotesModal";
 import {
   getGroupLeafIds,
   getRoadmapForRole,
   LEAF_BY_ID,
+  type RoadmapBranch,
   type RoadmapSubtopicGroup,
 } from "@/lib/roadmap";
 import type { JobRole, QuestionRecord } from "@/types/domain";
@@ -44,6 +51,24 @@ function collectAllExpandableIds(role: JobRole): Set<string> {
   return ids;
 }
 
+function collectGroupDescendantScopeIds(group: RoadmapSubtopicGroup): string[] {
+  const ids: string[] = [group.id, ...getGroupLeafIds(group)];
+  if (group.children) {
+    for (const ch of group.children) {
+      ids.push(...collectGroupDescendantScopeIds(ch));
+    }
+  }
+  return Array.from(new Set(ids));
+}
+
+function collectBranchDescendantScopeIds(branch: RoadmapBranch): string[] {
+  const ids: string[] = [branch.id, ...branch.leafIds];
+  for (const sg of branch.subtopics) {
+    ids.push(...collectGroupDescendantScopeIds(sg));
+  }
+  return Array.from(new Set(ids));
+}
+
 export function RoadmapTree({
   role,
   questions,
@@ -57,12 +82,30 @@ export function RoadmapTree({
   onSelectLeaf: (leafId: string | "ALL") => void;
   onLaunchTopicMock?: (leafId: string) => void;
 }) {
+  const { roadmapNotes } = useApp();
   const branches = useMemo(() => getRoadmapForRole(role), [role]);
   const [expanded, setExpanded] = useState<Set<string>>(() =>
     collectAllExpandableIds(role)
   );
   const [search, setSearch] = useState("");
   const [hideEmpty, setHideEmpty] = useState(false);
+  const [noteTarget, setNoteTarget] = useState<RoadmapNoteTarget | null>(null);
+
+  const noteCountByScopeId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const n of roadmapNotes) {
+      map.set(n.scopeId, (map.get(n.scopeId) ?? 0) + 1);
+    }
+    return map;
+  }, [roadmapNotes]);
+
+  const countNotesInScopes = (scopeIds: string[]): number => {
+    let total = 0;
+    for (const id of scopeIds) {
+      total += noteCountByScopeId.get(id) ?? 0;
+    }
+    return total;
+  };
 
   const statsByLeaf = useMemo(() => {
     const map = new Map<string, LeafStat>();
@@ -221,6 +264,36 @@ export function RoadmapTree({
     </div>
   );
 
+  const renderNotesButton = (
+    target: RoadmapNoteTarget,
+    noteCount: number,
+    compact = false
+  ) => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        setNoteTarget(target);
+      }}
+      className={`inline-flex items-center gap-1 rounded-lg border font-bold transition ${
+        compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
+      } ${
+        noteCount > 0
+          ? "border-[#1557C0]/35 bg-[#EEF4FF] text-[#1557C0] hover:bg-[#1557C0]/15 dark:border-[#1557C0]/50 dark:bg-[#1557C0]/20 dark:text-sky-300"
+          : "border-slate-300 bg-white text-slate-600 hover:border-[#1557C0]/50 hover:text-[#1557C0] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+      }`}
+      title={`Open Personal & All-Users Notes for ${target.scopeLabel}`}
+    >
+      <StickyNote className="h-3 w-3" />
+      Notes
+      {noteCount > 0 && (
+        <span className="rounded bg-white/80 px-1 font-mono text-[10px] dark:bg-slate-950/80">
+          {noteCount}
+        </span>
+      )}
+    </button>
+  );
+
   const renderLeafRow = (leafId: string) => {
     const leaf = LEAF_BY_ID.get(leafId);
     if (!leaf) return null;
@@ -232,6 +305,7 @@ export function RoadmapTree({
     };
     const active = selectedLeafId === leaf.id;
     const isShared = leaf.roles.length > 1;
+    const noteCount = noteCountByScopeId.get(leaf.id) ?? 0;
 
     return (
       <div
@@ -276,8 +350,18 @@ export function RoadmapTree({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           {renderStrengthBadge(st.avgScore, false)}
+          {renderNotesButton(
+            {
+              scopeType: "leaf",
+              scopeId: leaf.id,
+              scopeLabel: leaf.label,
+              descendantScopeIds: [],
+            },
+            noteCount,
+            true
+          )}
           {onLaunchTopicMock && st.count > 0 && (
             <button
               type="button"
@@ -309,6 +393,8 @@ export function RoadmapTree({
     const directLeaves = (group.leafIds ?? []).filter((lid) =>
       leafMatches(lid, titles)
     );
+    const descendantIds = collectGroupDescendantScopeIds(group);
+    const noteCount = countNotesInScopes(descendantIds);
 
     return (
       <div
@@ -324,12 +410,12 @@ export function RoadmapTree({
           className="absolute top-5 -left-4 h-0.5 w-4 bg-[#1557C0]/30"
         />
 
-        <button
-          type="button"
-          onClick={() => toggleNode(group.id)}
-          className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/30"
-        >
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+          <button
+            type="button"
+            onClick={() => toggleNode(group.id)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-80"
+          >
             {isGroupOpen ? (
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             ) : (
@@ -351,15 +437,25 @@ export function RoadmapTree({
                 </div>
               )}
             </div>
-          </div>
+          </button>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             {renderStrengthBadge(strength, true)}
+            {renderNotesButton(
+              {
+                scopeType: "subtopic",
+                scopeId: group.id,
+                scopeLabel: group.title,
+                descendantScopeIds: descendantIds,
+              },
+              noteCount,
+              true
+            )}
             <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 tabular-nums dark:bg-slate-800 dark:text-slate-300">
               {qCount} Qs
             </span>
           </div>
-        </button>
+        </div>
 
         {isGroupOpen && (
           <div className="border-t border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
@@ -478,18 +574,20 @@ export function RoadmapTree({
 
           const { qCount: branchQCount, strength: branchStrength } =
             computeAggregatedStats(branch.leafIds);
+          const branchDescendantIds = collectBranchDescendantScopeIds(branch);
+          const branchNoteCount = countNotesInScopes(branchDescendantIds);
 
           return (
             <div
               key={branch.id}
               className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900"
             >
-              <button
-                type="button"
-                onClick={() => toggleNode(branch.id)}
-                className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => toggleNode(branch.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:opacity-80"
+                >
                   {isOpen ? (
                     <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
                   ) : (
@@ -504,15 +602,25 @@ export function RoadmapTree({
                       {branch.subtitle}
                     </div>
                   </div>
-                </div>
+                </button>
 
-                <div className="flex shrink-0 items-center gap-3">
+                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                   {renderStrengthBadge(branchStrength, false)}
+                  {renderNotesButton(
+                    {
+                      scopeType: "branch",
+                      scopeId: branch.id,
+                      scopeLabel: branch.title,
+                      descendantScopeIds: branchDescendantIds,
+                    },
+                    branchNoteCount,
+                    false
+                  )}
                   <span className="rounded-full bg-slate-100 px-3 py-0.5 font-mono text-xs font-bold text-slate-700 tabular-nums dark:bg-slate-800 dark:text-slate-300">
                     {branchQCount} Qs
                   </span>
                 </div>
-              </button>
+              </div>
 
               {isOpen && (
                 <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
@@ -527,6 +635,13 @@ export function RoadmapTree({
           );
         })}
       </div>
+
+      <RoadmapNotesModal
+        key={noteTarget ? `${role}:${noteTarget.scopeId}` : "closed"}
+        target={noteTarget}
+        role={role}
+        onClose={() => setNoteTarget(null)}
+      />
     </div>
   );
 }

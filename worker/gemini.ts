@@ -1,14 +1,17 @@
 import { GoogleGenAI } from "@google/genai/web";
 import { z } from "zod";
 import {
+  DEFAULT_GEMINI_MODEL,
+  FALLBACK_GEMINI_MODEL,
+  GEMINI_MODEL_BY_ID,
+  getFallbackModelChain,
+} from "../src/lib/gemini-models";
+import {
   MISTAKE_CATEGORIES,
   type CodeLanguage,
   type DifficultyLevel,
   type MistakeCategory,
 } from "../src/types/domain";
-
-const PRIMARY_GRADING_MODEL = "gemini-3.5-flash-lite";
-const FALLBACK_GRADING_MODEL = "gemini-3.1-flash-lite";
 
 const MISTAKE_CATEGORY_BY_LOWER = new Map<string, MistakeCategory>(
   MISTAKE_CATEGORIES.map((c) => [c.toLowerCase(), c])
@@ -23,7 +26,9 @@ export function normalizeMistakeCategory(
   if (scoreOutOf10 > 6) return "None";
   const trimmed = (raw || "").trim().toLowerCase();
   const exact = MISTAKE_CATEGORY_BY_LOWER.get(trimmed);
-  if (exact && exact !== "None") return exact;
+  if (exact && exact !== "None" && exact !== "Unattempted / Skipped") {
+    return exact;
+  }
   if (trimmed.includes("edge")) return "Missed Edge Cases";
   if (trimmed.includes("complex")) return "Suboptimal Complexity";
   if (trimmed.includes("cache") || trimmed.includes("memory"))
@@ -71,6 +76,16 @@ export class GeminiRateLimitError extends Error {
   }
 }
 
+function isApiKeyAuthError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const msg = ((err as { message?: string }).message || "").toLowerCase();
+  return (
+    msg.includes("api_key_invalid") ||
+    msg.includes("api key not valid") ||
+    msg.includes("invalid api key")
+  );
+}
+
 function isRateLimitError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as { status?: number; message?: string };
@@ -84,8 +99,9 @@ function isRateLimitError(err: unknown): boolean {
   );
 }
 
-function isRetryableToFallback(err: unknown): boolean {
+function isRetryableToFallback(err: unknown, model: string): boolean {
   if (!err || typeof err !== "object") return false;
+  if (isApiKeyAuthError(err)) return false;
   if (isRateLimitError(err)) return true;
   const e = err as { status?: number; message?: string };
   if (
@@ -97,7 +113,7 @@ function isRetryableToFallback(err: unknown): boolean {
     return true;
   }
   const msg = (e.message || "").toLowerCase();
-  return (
+  if (
     msg.includes("not found") ||
     msg.includes("unsupported") ||
     msg.includes("503") ||
@@ -105,7 +121,22 @@ function isRetryableToFallback(err: unknown): boolean {
     msg.includes("service_unavailable") ||
     msg.includes("timeout") ||
     msg.includes("aborted")
-  );
+  ) {
+    return true;
+  }
+  // If a higher/preview/paid-tier model is rejected for billing/tier permissions, fall back to Flash-Lite
+  if (
+    model !== DEFAULT_GEMINI_MODEL &&
+    model !== FALLBACK_GEMINI_MODEL &&
+    (e.status === 403 ||
+      msg.includes("free tier") ||
+      msg.includes("billing") ||
+      msg.includes("permission") ||
+      msg.includes("not available"))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 const GradingResultItemSchema = z.object({
@@ -205,6 +236,12 @@ export interface SubmissionAnswerInput {
   targetTimeSeconds: number;
 }
 
+function compactText(text: string, maxChars: number): string {
+  const clean = text.trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, maxChars - 3)}...`;
+}
+
 export async function gradeMockSubmissionEdge(params: {
   apiKey?: string;
   model?: string;
@@ -219,17 +256,13 @@ export async function gradeMockSubmissionEdge(params: {
 
   const ai = new GoogleGenAI({
     apiKey: params.apiKey,
-    httpOptions: { timeout: 25_000 },
+    httpOptions: { timeout: 35_000 },
   });
 
-  const preferred =
-    params.model === FALLBACK_GRADING_MODEL
-      ? FALLBACK_GRADING_MODEL
-      : PRIMARY_GRADING_MODEL;
-  const candidates = Array.from(
-    new Set([preferred, PRIMARY_GRADING_MODEL, FALLBACK_GRADING_MODEL])
-  );
+  const preferred = params.model || DEFAULT_GEMINI_MODEL;
+  const candidates = getFallbackModelChain(preferred);
 
+  // Compact yet complete context per question to conserve input tokens without losing key rubric details
   const itemsBlock = params.items
     .map((item, idx) => {
       const userAnswer = item.attempted
@@ -241,37 +274,49 @@ export async function gradeMockSubmissionEdge(params: {
           ]
             .filter(Boolean)
             .join("\n\n")
-        : "[UNATTEMPTED — left blank by candidate]";
+        : "[UNATTEMPTED]";
 
       return [
-        `### Question ${idx + 1} (questionId: "${item.questionId}")`,
-        `Topic: ${item.topic} | Difficulty: ${item.difficulty} | Time: ${item.timeSpentSeconds}s (target ${item.targetTimeSeconds}s)`,
-        `Question:\n${item.question}`,
-        `Reference Ideal Answer:\n${item.idealAnswer}`,
-        `Required Key Points:\n${item.keyPoints.map((k) => `- ${k}`).join("\n")}`,
-        `Candidate Answer:\n${userAnswer}`,
-      ].join("\n\n");
+        `# Q${idx + 1} [id="${item.questionId}"] (${item.topic} | ${item.difficulty} | ${item.timeSpentSeconds}s/${item.targetTimeSeconds}s)`,
+        `Prompt: ${compactText(item.question, 900)}`,
+        `KeyPoints:\n${item.keyPoints.map((k) => `- ${k}`).join("\n")}`,
+        `Reference: ${compactText(item.idealAnswer, 850)}`,
+        `Candidate:\n${compactText(userAnswer, 2600)}`,
+      ].join("\n");
     })
-    .join("\n\n---\n\n");
+    .join("\n---\n");
 
-  const systemInstruction = `You are a Principal Technical Interview Grader.
-Grade ALL questions from this single mock exam in one pass by comparing each Candidate Answer against its Reference Ideal Answer and Required Key Points.
-Rules:
-- Score each question strictly from 0 to 10 (unattempted questions MUST be scored 0).
-- Compute overallScore from 0 to 100 matching the average quality across all questions (unattempted counts as 0).
-- Write summaryFeedback in 2–3 crisp, actionable sentences.
-- For every questionId, diagnose the primary mistakeCategory strictly from the allowed enum:
-  * If unattempted/blank: "Unattempted / Skipped" (or "Time Pressure" if timing ran out across the test).
-  * If score >= 7 (strong/passing answer): "None".
-  * If score <= 6: choose the MOST SPECIFIC root cause matching the candidate's flaw (e.g., "Suboptimal Complexity", "Memory / Cache Inefficiency", "Concurrency / Race Condition", "Math / Derivation Error", "Numerical Instability", "Missed Edge Cases", "Weak Trade-offs", "System Design Bottleneck", "Incorrect Data Structure / Algorithm", "Incomplete Proof / Intuition", "API / Schema Design Flaw", "Syntax / Implementation Bug", "Shallow Explanation", "Unclear Structure", "Assumptions Not Stated", "Low-Latency / Networking Miss", "Overfitting / Stat Bias", "Time Pressure", or "Conceptual Gap").
-- Return strengths, missingPoints (referencing any missed keyPoints), and a concise improvedAnswer.
-- Return strictly valid JSON matching the schema.`;
+  const systemInstruction = `You are a Principal Quant & Systems Interview Grader at a top trading firm / tier-1 engineering loop.
+Evaluate ALL questions in one structured pass strictly against the Reference and KeyPoints.
 
-  const input = `Mock Exam: ${params.mockTitle}\nTotal Questions: ${params.items.length}\n\n${itemsBlock}`;
+Grading Standards (0–10 per question):
+- 0: [UNATTEMPTED], wrong, or irrelevant fluff.
+- 1–3: Major conceptual flaw, wrong complexity/formula, or namedrops buzzwords without mechanism.
+- 4–6: Partially right core idea, but misses required KeyPoints, edge cases, complexity, concurrency invariants, or trade-offs.
+- 7–8: Strong hire-bar answer covering core mechanism, complexity/derivation, and key edge cases clearly.
+- 9–10: Bar-raiser mastery — complete, crisp, exact mechanism, complexity, failure modes, and quantified trade-offs.
+- Unattempted questions MUST be scored 0. Compute overallScore (0–100) matching the average (0–100) across all questions.
+
+Category Classification:
+- Score >= 7: "None". Only use "Unattempted / Skipped" when Candidate is literally [UNATTEMPTED] (or "Time Pressure" on timeout).
+- Attempted answers with score 0–6: MUST pick a concrete technical flaw (never "Unattempted / Skipped"), e.g. "Suboptimal Complexity", "Conceptual Gap", "Shallow Explanation", etc.
+
+Token Efficiency Rules (be dense, concrete, never verbose):
+- summaryFeedback: max 2 crisp sentences diagnosing overall strength + top fix.
+- strengths: 1–3 short bullet phrases (<16 words each; empty array if score <= 1).
+- missingPoints: 1–4 short exact gaps referencing missed KeyPoints or technical flaws.
+- improvedAnswer: tight 2–4 sentence model-level synthesis hitting all missed KeyPoints directly.`;
+
+  const input = `Mock: ${params.mockTitle} (${params.items.length} Qs)\n\n${itemsBlock}`;
+  const maxOutputTokens = Math.min(
+    16384,
+    Math.max(2400, params.items.length * 600)
+  );
 
   let lastError: unknown;
   for (const model of candidates) {
     try {
+      const modelMeta = GEMINI_MODEL_BY_ID.get(model);
       const response = await ai.interactions.create({
         model,
         system_instruction: systemInstruction,
@@ -282,7 +327,8 @@ Rules:
           schema: GRADING_JSON_SCHEMA,
         },
         generation_config: {
-          thinking_level: "low",
+          thinking_level: modelMeta?.thinkingLevel ?? "low",
+          max_output_tokens: maxOutputTokens,
         },
         store: false,
       });
@@ -344,7 +390,7 @@ Rules:
       };
     } catch (err: unknown) {
       lastError = err;
-      if (!isRetryableToFallback(err)) {
+      if (!isRetryableToFallback(err, model)) {
         throw err;
       }
     }
@@ -352,7 +398,7 @@ Rules:
 
   if (isRateLimitError(lastError)) {
     throw new GeminiRateLimitError(
-      "Gemini API free-tier rate limit (429) reached. Showing local ideal answers and key points instead."
+      "Gemini API rate limit (429) reached. Showing local ideal answers and key points instead."
     );
   }
 
@@ -371,7 +417,7 @@ export async function checkGeminiHealthEdge(
   reachable?: boolean;
   error?: string;
 }> {
-  const activeModel = preferredModel || PRIMARY_GRADING_MODEL;
+  const activeModel = preferredModel || DEFAULT_GEMINI_MODEL;
   const configured = Boolean(apiKey && apiKey !== "your_gemini_api_key_here");
   if (!configured) {
     return {
@@ -384,9 +430,7 @@ export async function checkGeminiHealthEdge(
   if (!livePing) {
     return { configured: true, model: activeModel };
   }
-  const candidates = Array.from(
-    new Set([activeModel, PRIMARY_GRADING_MODEL, FALLBACK_GRADING_MODEL])
-  );
+  const candidates = getFallbackModelChain(activeModel);
   let lastError = "Failed to reach Gemini API";
   for (const model of candidates) {
     try {
@@ -396,7 +440,11 @@ export async function checkGeminiHealthEdge(
       });
       const res = await ai.interactions.create({
         model,
-        input: "Reply with the single word OK.",
+        input: "Reply OK.",
+        generation_config: {
+          thinking_level: "low",
+          max_output_tokens: 16,
+        },
         store: false,
       });
       if (res.output_text) {
@@ -405,7 +453,7 @@ export async function checkGeminiHealthEdge(
     } catch (err: unknown) {
       lastError =
         err instanceof Error ? err.message : "Failed to reach Gemini API";
-      if (!isRetryableToFallback(err)) break;
+      if (!isRetryableToFallback(err, model)) break;
     }
   }
   return {

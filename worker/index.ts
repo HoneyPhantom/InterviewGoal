@@ -1,5 +1,11 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import {
+  checkUserModelAccess,
+  DEFAULT_GEMINI_MODEL,
+  getRestrictedQuotaKey,
+  isValidGeminiModel,
+} from "../src/lib/gemini-models";
 import { computeTimeQuadrant } from "../src/lib/presets";
 import { resolveTopicMetadata } from "../src/lib/roadmap";
 import type {
@@ -25,13 +31,18 @@ import {
 } from "./auth";
 import {
   ensureInitialized,
+  getAdminUsersOverview,
   getQuestionsForUser,
+  getRoadmapNotes,
   getUserSettings,
   mapAnalysisRow,
   mapMockRow,
+  mapRoadmapNoteRow,
   mapUserRow,
+  recordUserModelUsage,
   resolveEffectiveGeminiKey,
   saveSystemGeminiKey,
+  USER_SELECT_COLS,
 } from "./db";
 import {
   checkGeminiHealthEdge,
@@ -99,16 +110,10 @@ app.get("/api/auth/session", async (c) => {
     return c.json({ user: null, inviteRequired });
   }
   const row = await c.env.DB.prepare(
-    "SELECT id, username, is_admin, default_role, created_at FROM users WHERE id = ?"
+    `SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`
   )
     .bind(payload.sub)
-    .first<{
-      id: string;
-      username: string;
-      is_admin: number;
-      default_role: string;
-      created_at: string;
-    }>();
+    .first<Parameters<typeof mapUserRow>[0]>();
 
   if (!row) {
     return c.json({ user: null, inviteRequired });
@@ -149,14 +154,8 @@ app.post("/api/auth/login", async (c) => {
         return c.json({ error: "Invalid admin PIN." }, { status: 401 });
       }
       const adminRow = await c.env.DB.prepare(
-        "SELECT id, username, is_admin, default_role, created_at FROM users WHERE username = 'admin'"
-      ).first<{
-        id: string;
-        username: string;
-        is_admin: number;
-        default_role: string;
-        created_at: string;
-      }>();
+        `SELECT ${USER_SELECT_COLS} FROM users WHERE username = 'admin'`
+      ).first<Parameters<typeof mapUserRow>[0]>();
 
       if (!adminRow) {
         return c.json({ error: "Admin record missing." }, { status: 500 });
@@ -171,17 +170,10 @@ app.post("/api/auth/login", async (c) => {
     }
 
     const existing = await c.env.DB.prepare(
-      "SELECT id, username, pin_hash, is_admin, default_role, created_at FROM users WHERE username = ? COLLATE NOCASE"
+      `SELECT ${USER_SELECT_COLS}, pin_hash FROM users WHERE username = ? COLLATE NOCASE`
     )
       .bind(username)
-      .first<{
-        id: string;
-        username: string;
-        pin_hash: string;
-        is_admin: number;
-        default_role: string;
-        created_at: string;
-      }>();
+      .first<Parameters<typeof mapUserRow>[0] & { pin_hash: string }>();
 
     let user: UserProfile;
     let created = false;
@@ -216,8 +208,8 @@ app.post("/api/auth/login", async (c) => {
           "INSERT INTO users (id, username, pin_hash, is_admin, default_role, created_at) VALUES (?, ?, ?, 0, ?, ?)"
         ).bind(userId, username, computedHash, defaultRole, now),
         c.env.DB.prepare(
-          "INSERT OR IGNORE INTO user_settings (user_id, gemini_model, default_role, theme) VALUES (?, 'gemini-3.5-flash-lite', ?, 'light')"
-        ).bind(userId, defaultRole),
+          "INSERT OR IGNORE INTO user_settings (user_id, gemini_model, default_role, theme) VALUES (?, ?, ?, 'light')"
+        ).bind(userId, DEFAULT_GEMINI_MODEL, defaultRole),
       ]);
 
       user = {
@@ -226,6 +218,13 @@ app.post("/api/auth/login", async (c) => {
         isAdmin: false,
         defaultRole,
         createdAt: now,
+        modelQuota: {
+          neonDailyLimit: 0,
+          hydrogenDailyLimit: 0,
+          neonUsedToday: 0,
+          hydrogenUsedToday: 0,
+          quotaDate: now.slice(0, 10),
+        },
       };
       created = true;
     }
@@ -264,16 +263,10 @@ app.use("/api/*", async (c, next) => {
     return c.json({ error: "Session expired. Please sign in again." }, { status: 401 });
   }
   const row = await c.env.DB.prepare(
-    "SELECT id, username, is_admin, default_role, created_at FROM users WHERE id = ?"
+    `SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`
   )
     .bind(payload.sub)
-    .first<{
-      id: string;
-      username: string;
-      is_admin: number;
-      default_role: string;
-      created_at: string;
-    }>();
+    .first<Parameters<typeof mapUserRow>[0]>();
 
   if (!row) {
     return c.json({ error: "User not found" }, { status: 401 });
@@ -285,7 +278,7 @@ app.use("/api/*", async (c, next) => {
 // Single-call bootstrap for minimum Worker invocations
 app.get("/api/bootstrap", async (c) => {
   const user = c.get("user")!;
-  const [settings, questions, mocksRes, analysesRes, effectiveKey] =
+  const [settings, questions, mocksRes, analysesRes, roadmapNotes, effectiveKey] =
     await Promise.all([
       getUserSettings(c.env.DB, user.id, user.defaultRole),
       getQuestionsForUser(c.env.DB, user.id),
@@ -299,6 +292,7 @@ app.get("/api/bootstrap", async (c) => {
       )
         .bind(user.id)
         .all<Record<string, unknown>>(),
+      getRoadmapNotes(c.env.DB),
       resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
     ]);
 
@@ -329,11 +323,252 @@ app.get("/api/bootstrap", async (c) => {
     questions,
     mocks,
     analyses,
+    roadmapNotes,
     dailyByRole: {
       "SDE/SWE": findLatestDaily("SDE/SWE"),
       QuantDeveloper: findLatestDaily("QuantDeveloper"),
     },
     geminiConfigured: Boolean(effectiveKey),
+  });
+});
+
+// Admin-only Users List & Neon/Hydrogen Quota Controls
+app.get("/api/admin/users", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can view users and manage model limits." },
+      { status: 403 }
+    );
+  }
+  const users = await getAdminUsersOverview(c.env.DB);
+  return c.json({ users });
+});
+
+const AdminLimitSchema = z.object({
+  neonDailyLimit: z.number().int().min(0).max(10000).optional(),
+  hydrogenDailyLimit: z.number().int().min(0).max(10000).optional(),
+  resetTodayUsage: z.boolean().optional(),
+});
+
+app.put("/api/admin/users/:id/limits", async (c) => {
+  const adminUser = c.get("user")!;
+  if (!adminUser.isAdmin) {
+    return c.json(
+      { error: "Only admin can update user model limits." },
+      { status: 403 }
+    );
+  }
+  const targetUserId = c.req.param("id");
+  const existing = await c.env.DB.prepare(
+    `SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`
+  )
+    .bind(targetUserId)
+    .first<Parameters<typeof mapUserRow>[0]>();
+
+  if (!existing) {
+    return c.json({ error: "User not found" }, { status: 404 });
+  }
+
+  const parsed = AdminLimitSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json(
+      { error: "Limits must be integers between 0 and 10000." },
+      { status: 400 }
+    );
+  }
+
+  const nextNeonLimit =
+    parsed.data.neonDailyLimit ?? Number(existing.neon_daily_limit ?? 0);
+  const nextHydrogenLimit =
+    parsed.data.hydrogenDailyLimit ?? Number(existing.hydrogen_daily_limit ?? 0);
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE users SET
+        neon_daily_limit = ?,
+        hydrogen_daily_limit = ?,
+        neon_used_count = CASE WHEN ? = 1 THEN 0 ELSE neon_used_count END,
+        hydrogen_used_count = CASE WHEN ? = 1 THEN 0 ELSE hydrogen_used_count END
+      WHERE id = ?`
+    ).bind(
+      nextNeonLimit,
+      nextHydrogenLimit,
+      parsed.data.resetTodayUsage ? 1 : 0,
+      parsed.data.resetTodayUsage ? 1 : 0,
+      targetUserId
+    ),
+  ];
+
+  // If admin revoked access to Neon or Hydrogen while user had it selected, revert setting to safe default
+  if (nextNeonLimit <= 0) {
+    stmts.push(
+      c.env.DB.prepare(
+        "UPDATE user_settings SET gemini_model = ? WHERE user_id = ? AND gemini_model = 'gemini-4-neon'"
+      ).bind(DEFAULT_GEMINI_MODEL, targetUserId)
+    );
+  }
+  if (nextHydrogenLimit <= 0) {
+    stmts.push(
+      c.env.DB.prepare(
+        "UPDATE user_settings SET gemini_model = ? WHERE user_id = ? AND gemini_model = 'gemini-4-hydrogen'"
+      ).bind(DEFAULT_GEMINI_MODEL, targetUserId)
+    );
+  }
+
+  await c.env.DB.batch(stmts);
+  const users = await getAdminUsersOverview(c.env.DB);
+  return c.json({ users });
+});
+
+// Shared Roadmap Notes (Personal + Public All Users list, with view counter on expand)
+const CreateRoadmapNoteSchema = z.object({
+  role: z.enum(["SDE/SWE", "QuantDeveloper"]),
+  scopeType: z.enum(["branch", "subtopic", "leaf"]),
+  scopeId: z.string().min(1).max(160),
+  scopeLabel: z.string().min(1).max(200),
+  heading: z.string().trim().min(1, "Heading is required").max(160),
+  content: z.string().trim().min(1, "Notes body is required").max(20000),
+});
+
+const UpdateRoadmapNoteSchema = z.object({
+  heading: z.string().trim().min(1, "Heading is required").max(160),
+  content: z.string().trim().min(1, "Notes body is required").max(20000),
+});
+
+app.get("/api/roadmap-notes", async (c) => {
+  const notes = await getRoadmapNotes(c.env.DB);
+  return c.json({ notes });
+});
+
+app.post("/api/roadmap-notes", async (c) => {
+  const user = c.get("user")!;
+  const parsed = CreateRoadmapNoteSchema.safeParse(
+    await c.req.json().catch(() => ({}))
+  );
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return c.json(
+      { error: issue?.message || "Invalid note payload" },
+      { status: 400 }
+    );
+  }
+  const now = new Date().toISOString();
+  const noteId = `note_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+  const d = parsed.data;
+  await c.env.DB.prepare(
+    `INSERT INTO roadmap_notes (
+      id, user_id, username, role, scope_type, scope_id, scope_label, heading, content, view_count, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+  )
+    .bind(
+      noteId,
+      user.id,
+      user.username,
+      d.role,
+      d.scopeType,
+      d.scopeId.trim(),
+      d.scopeLabel.trim(),
+      d.heading,
+      d.content,
+      now,
+      now
+    )
+    .run();
+
+  const row = await c.env.DB.prepare(
+    "SELECT * FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<Record<string, unknown>>();
+  return c.json({ note: row ? mapRoadmapNoteRow(row) : null });
+});
+
+app.put("/api/roadmap-notes/:id", async (c) => {
+  const user = c.get("user")!;
+  const noteId = c.req.param("id");
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<Record<string, unknown>>();
+
+  if (!existing) {
+    return c.json({ error: "Note not found" }, { status: 404 });
+  }
+  if (String(existing.user_id) !== user.id && !user.isAdmin) {
+    return c.json({ error: "You can only edit your own notes." }, { status: 403 });
+  }
+
+  const parsed = UpdateRoadmapNoteSchema.safeParse(
+    await c.req.json().catch(() => ({}))
+  );
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return c.json(
+      { error: issue?.message || "Invalid note update" },
+      { status: 400 }
+    );
+  }
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    "UPDATE roadmap_notes SET heading = ?, content = ?, updated_at = ? WHERE id = ?"
+  )
+    .bind(parsed.data.heading, parsed.data.content, now, noteId)
+    .run();
+
+  const updated = await c.env.DB.prepare(
+    "SELECT * FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<Record<string, unknown>>();
+  return c.json({ note: updated ? mapRoadmapNoteRow(updated) : null });
+});
+
+app.delete("/api/roadmap-notes/:id", async (c) => {
+  const user = c.get("user")!;
+  const noteId = c.req.param("id");
+  const existing = await c.env.DB.prepare(
+    "SELECT user_id FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<{ user_id: string }>();
+
+  if (!existing) {
+    return c.json({ error: "Note not found" }, { status: 404 });
+  }
+  if (existing.user_id !== user.id && !user.isAdmin) {
+    return c.json({ error: "You can only delete your own notes." }, { status: 403 });
+  }
+  await c.env.DB.prepare("DELETE FROM roadmap_notes WHERE id = ?")
+    .bind(noteId)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post("/api/roadmap-notes/:id/view", async (c) => {
+  const noteId = c.req.param("id");
+  const existing = await c.env.DB.prepare(
+    "SELECT id FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<{ id: string }>();
+  if (!existing) {
+    return c.json({ error: "Note not found" }, { status: 404 });
+  }
+  await c.env.DB.prepare(
+    "UPDATE roadmap_notes SET view_count = view_count + 1 WHERE id = ?"
+  )
+    .bind(noteId)
+    .run();
+  const updated = await c.env.DB.prepare(
+    "SELECT view_count FROM roadmap_notes WHERE id = ?"
+  )
+    .bind(noteId)
+    .first<{ view_count: number }>();
+  return c.json({
+    id: noteId,
+    viewCount: Number(updated?.view_count ?? 1),
   });
 });
 
@@ -989,17 +1224,33 @@ app.post("/api/mocks/:id/submit", async (c) => {
         c.env.DB,
         c.env.GEMINI_API_KEY
       );
+      const accessCheck = checkUserModelAccess(
+        settings.geminiModel,
+        user.modelQuota,
+        user.isAdmin
+      );
+      const requestedModel = accessCheck.allowed
+        ? settings.geminiModel
+        : DEFAULT_GEMINI_MODEL;
+
       const graded = await gradeMockSubmissionEdge({
         apiKey: effectiveKey,
-        model: settings.geminiModel,
+        model: requestedModel,
         mockTitle: mock.title,
         items: submissionItems,
       });
       gradingStatus = "graded";
       gradingModel = graded.modelUsed;
       overallScore = graded.overallScore;
-      summaryFeedback = graded.summaryFeedback;
+      summaryFeedback = accessCheck.allowed
+        ? graded.summaryFeedback
+        : `${graded.summaryFeedback} (${accessCheck.reason} Graded with ${graded.modelUsed} instead.)`;
       graded.results.forEach((r) => evalById.set(r.questionId, r));
+
+      const usedRestrictedKey = getRestrictedQuotaKey(graded.modelUsed);
+      if (usedRestrictedKey) {
+        await recordUserModelUsage(c.env.DB, user.id, usedRestrictedKey);
+      }
     } catch (err: unknown) {
       if (err instanceof GeminiRateLimitError) {
         gradingStatus = "rate_limited";
@@ -1233,9 +1484,10 @@ app.post("/api/mocks/:id/submit", async (c) => {
 
       if (gradingStatus === "graded") {
         const newAttemptCount = q.attemptCount + 1;
-        const newAvgScore = Math.round(
-          (q.avgScore * q.attemptCount + ev.scoreNormalized100) / newAttemptCount
-        );
+        const newAvgScore =
+          q.attemptCount === 0
+            ? ev.scoreNormalized100
+            : Math.round((q.avgScore + ev.scoreNormalized100) / 2);
         batchStmts.push(
           c.env.DB.prepare(
             `INSERT INTO user_question_stats (
@@ -1311,8 +1563,36 @@ app.put("/api/settings", async (c) => {
     geminiApiKey?: string;
   };
   const current = await getUserSettings(c.env.DB, user.id, user.defaultRole);
+  const requestedModel = body.geminiModel || current.geminiModel;
+
+  if (!isValidGeminiModel(requestedModel)) {
+    return c.json(
+      { error: `Unsupported Gemini model: ${requestedModel}` },
+      { status: 400 }
+    );
+  }
+
+  const quotaKey = getRestrictedQuotaKey(requestedModel);
+  if (quotaKey) {
+    const limit =
+      quotaKey === "neon"
+        ? user.modelQuota?.neonDailyLimit ?? 0
+        : user.modelQuota?.hydrogenDailyLimit ?? 0;
+    if (limit <= 0) {
+      return c.json(
+        {
+          error:
+            quotaKey === "neon"
+              ? "Access to Gemini 4 Neon is restricted. Ask Admin to grant you a daily limit."
+              : "Access to Gemini 4 Hydrogen is restricted. Ask Admin to grant you a daily limit.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   const next: AppSettings = {
-    geminiModel: body.geminiModel || current.geminiModel,
+    geminiModel: requestedModel,
     defaultRole:
       body.defaultRole === "SDE/SWE"
         ? "SDE/SWE"
@@ -1368,10 +1648,18 @@ app.get("/api/health", async (c) => {
     getUserSettings(c.env.DB, user.id, user.defaultRole),
     resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
   ]);
+  const accessCheck = checkUserModelAccess(
+    settings.geminiModel,
+    user.modelQuota,
+    user.isAdmin
+  );
+  const modelToCheck = accessCheck.allowed
+    ? settings.geminiModel
+    : DEFAULT_GEMINI_MODEL;
   const gemini = await checkGeminiHealthEdge(
     effectiveKey,
     ping,
-    settings.geminiModel
+    modelToCheck
   );
   return c.json({ gemini });
 });

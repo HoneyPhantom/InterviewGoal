@@ -108,12 +108,52 @@ export type CodeLanguage =
   | "sql"
   | "rust";
 
+export interface UserModelQuota {
+  neonDailyLimit: number;
+  hydrogenDailyLimit: number;
+  neonUsedToday: number;
+  hydrogenUsedToday: number;
+  quotaDate: string;
+}
+
 export interface UserProfile {
   id: string;
   username: string;
   isAdmin: boolean;
   defaultRole: JobRole;
   createdAt: string;
+  modelQuota?: UserModelQuota;
+}
+
+export interface AdminUserOverview {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  defaultRole: JobRole;
+  createdAt: string;
+  geminiModel: string;
+  mocksCompleted: number;
+  totalMocks: number;
+  avgMockScore: number | null;
+  lastActiveAt: string | null;
+  modelQuota: UserModelQuota;
+}
+
+export type RoadmapNoteScopeType = "branch" | "subtopic" | "leaf";
+
+export interface RoadmapNote {
+  id: string;
+  userId: string;
+  username: string;
+  role: JobRole;
+  scopeType: RoadmapNoteScopeType;
+  scopeId: string;
+  scopeLabel: string;
+  heading: string;
+  content: string;
+  viewCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BaseQuestion {
