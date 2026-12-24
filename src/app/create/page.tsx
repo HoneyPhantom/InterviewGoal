@@ -251,7 +251,7 @@ function CreateMockContent() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h2 className="text-lg font-bold text-[#0A224E] dark:text-white">
-            Create {activeRole} Mock Test
+            Start {activeRole} Mock
           </h2>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
             {roleQuestions.length} questions ready in {activeRole} bank
@@ -292,7 +292,7 @@ function CreateMockContent() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#1557C0]/30 bg-[#EEF4FF] px-3.5 py-2 text-xs font-bold text-[#1557C0] hover:bg-[#1557C0]/15 dark:border-[#1557C0]/40 dark:bg-[#1557C0]/20 dark:text-sky-300"
             >
               <FileJson className="h-3.5 w-3.5" />
-              Admin: Add Questions
+              Add Questions
             </button>
           )}
         </div>

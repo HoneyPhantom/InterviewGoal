@@ -4,7 +4,10 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Eye,
   Flag,
   Layers,
   ListChecks,
@@ -12,12 +15,14 @@ import {
   RefreshCw,
   Save,
   Sparkles,
+  StickyNote,
   Target,
+  User,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CartesianGrid,
   Cell,
@@ -43,6 +48,7 @@ import {
   type MockTest,
   type QuestionEvaluation,
   type QuestionRecord,
+  type RoadmapNote,
   type TimeQuadrant,
 } from "@/types/domain";
 
@@ -105,12 +111,17 @@ const QUADRANT_META: Record<
 export function AnalysisReportView({ mockId }: { mockId: string }) {
   const router = useRouter();
   const {
+    user,
     mocks: cachedMocks,
     questions: cachedQuestions,
     analyses: cachedAnalyses,
+    roadmapNotes,
     geminiConfigured,
     refreshBootstrap,
     patchQuestionLocal,
+    upsertRoadmapNoteLocal,
+    removeRoadmapNoteLocal,
+    patchNoteViewLocal,
   } = useApp();
 
   const [mock, setMock] = useState<MockTest | null>(null);
@@ -127,6 +138,10 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
+  const [expandedCommunityIds, setExpandedCommunityIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const viewedCommunityRef = useRef<Set<string>>(new Set());
   const [retryingGrade, setRetryingGrade] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [launchingRemix, setLaunchingRemix] = useState(false);
@@ -257,16 +272,52 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ personalNote: note }),
+          body: JSON.stringify({ personalNote: note, role: mock?.role }),
         }
       );
       if (res.ok) {
+        const json = (await res.json().catch(() => ({}))) as {
+          publishedNote?: RoadmapNote | null;
+          deletedNoteId?: string;
+        };
         patchQuestionLocal(questionId, { personalNote: note });
+        if (json.publishedNote) {
+          upsertRoadmapNoteLocal(json.publishedNote);
+        } else if (json.deletedNoteId) {
+          removeRoadmapNoteLocal(json.deletedNoteId);
+        }
         setSavedNoteId(questionId);
         setTimeout(() => setSavedNoteId(null), 2000);
       }
     } finally {
       setSavingNoteId(null);
+    }
+  };
+
+  const toggleCommunityNote = async (note: RoadmapNote) => {
+    const isOpen = expandedCommunityIds.has(note.id);
+    setExpandedCommunityIds((prev) => {
+      const next = new Set(prev);
+      if (isOpen) next.delete(note.id);
+      else next.add(note.id);
+      return next;
+    });
+    if (!isOpen && !viewedCommunityRef.current.has(note.id)) {
+      viewedCommunityRef.current.add(note.id);
+      try {
+        const res = await fetch(
+          `/api/roadmap-notes/${encodeURIComponent(note.id)}/view`,
+          { method: "POST" }
+        );
+        if (res.ok) {
+          const json = (await res.json()) as { viewCount?: number };
+          if (typeof json.viewCount === "number") {
+            patchNoteViewLocal(note.id, json.viewCount);
+          }
+        }
+      } catch {
+        // Ignore silent view tracking failure
+      }
     }
   };
 
@@ -1006,7 +1057,10 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
 
                 <div className="mt-4">
                   <label className="mb-1.5 block text-xs font-bold text-[#0A224E] dark:text-slate-200">
-                    Personal Note
+                    Personal Note{" "}
+                    <span className="font-normal text-slate-500">
+                      (also published to All Users notes)
+                    </span>
                   </label>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <textarea
@@ -1018,7 +1072,7 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                           [ev.questionId]: e.target.value,
                         }))
                       }
-                      placeholder="Write a 1-line takeaway to remember next time..."
+                      placeholder="Write a takeaway or formula ($...$) — saved privately & shared to All Users..."
                       className="flex-1 rounded-xl border border-slate-300 bg-white p-2.5 text-xs focus:border-[#1557C0] focus:outline-none dark:border-slate-700 dark:bg-slate-950"
                     />
                     <button
@@ -1029,13 +1083,91 @@ export function AnalysisReportView({ mockId }: { mockId: string }) {
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savedNoteId === ev.questionId
-                        ? "Saved!"
+                        ? "Saved & Shared!"
                         : savingNoteId === ev.questionId
                           ? "Saving..."
                           : "Save Note"}
                     </button>
                   </div>
                 </div>
+
+                {(() => {
+                  const relatedNotes = roadmapNotes
+                    .filter(
+                      (n) =>
+                        n.questionId === ev.questionId ||
+                        (q && n.scopeId === q.topicId)
+                    )
+                    .sort(
+                      (a, b) =>
+                        (a.questionId === ev.questionId ? 0 : 1) -
+                          (b.questionId === ev.questionId ? 0 : 1) ||
+                        b.viewCount - a.viewCount ||
+                        b.updatedAt.localeCompare(a.updatedAt)
+                    );
+                  if (relatedNotes.length === 0) return null;
+                  return (
+                    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                      <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#0A224E] dark:text-slate-200">
+                        <StickyNote className="h-3.5 w-3.5 text-[#1557C0]" />
+                        Community Notes ({relatedNotes.length})
+                      </div>
+                      <div className="space-y-2">
+                        {relatedNotes.slice(0, 6).map((note) => {
+                          const isOpen = expandedCommunityIds.has(note.id);
+                          const isMine = note.userId === user?.id;
+                          return (
+                            <div
+                              key={note.id}
+                              className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => toggleCommunityNote(note)}
+                                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                              >
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                  {isOpen ? (
+                                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#1557C0]" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                  )}
+                                  <span className="truncate font-bold text-[#0A224E] dark:text-white">
+                                    {note.heading}
+                                  </span>
+                                  <span
+                                    className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      isMine
+                                        ? "bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                    }`}
+                                  >
+                                    <User className="h-2.5 w-2.5" />@
+                                    {note.username}
+                                  </span>
+                                  {note.questionId === ev.questionId && (
+                                    <span className="shrink-0 rounded bg-[#EEF4FF] px-1.5 py-0.5 text-[10px] font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+                                      This Question
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-bold text-slate-500">
+                                  <Eye className="h-3 w-3 text-[#1557C0]" />
+                                  {note.viewCount}
+                                </span>
+                              </button>
+                              {isOpen && (
+                                <div className="border-t border-slate-100 px-3.5 py-3 dark:border-slate-800">
+                                  <MarkdownRenderer content={note.content} />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}

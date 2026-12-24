@@ -60,7 +60,7 @@ export function ImprovementGuide({
           accent:
             "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900",
           badge: "bg-[#0A224E] text-white",
-          text: "Stay consistent with the Daily Mock inside Create Mock, log 1-line Mistake Notebook takeaways after every grading, and look for steady positive +Δ deltas across mocks.",
+          text: "Stay consistent with the Daily Mock inside Start Mock, log 1-line Mistakes takeaways after every grading, and look for steady positive +Δ deltas across mocks.",
         },
       ];
 
@@ -89,14 +89,14 @@ export function ImprovementGuide({
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1557C0] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#10469E]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Build Weakness Remix
+            Weakness Drill
           </Link>
           <Link
             href="/mistakes"
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <Target className="h-3.5 w-3.5 text-[#F2541B]" />
-            Open Mistake Notebook
+            Open Mistakes
           </Link>
         </div>
       </div>

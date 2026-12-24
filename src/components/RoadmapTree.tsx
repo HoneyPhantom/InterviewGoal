@@ -479,7 +479,7 @@ export function RoadmapTree({
           <div className="flex items-center gap-2">
             <FolderTree className="h-4 w-4 text-[#1557C0]" />
             <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
-              {role} Roadmap &amp; Nested Topics Tree
+              {role} Roadmap Tree
             </h3>
           </div>
 
@@ -556,7 +556,7 @@ export function RoadmapTree({
             className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0A224E] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ChevronsDownUp className="h-3.5 w-3.5" />
-            Eagle Summary
+            Collapse All
           </button>
         </div>
       </div>

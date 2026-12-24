@@ -153,7 +153,7 @@ export default function RemixPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-bold text-[#0A224E] dark:text-white">
-          {activeRole} Weakness Remix
+          {activeRole} Weakness Drill
         </h2>
         {bottom30Topics.length > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
@@ -264,7 +264,7 @@ export default function RemixPage() {
                             {getQuestionTitle(q)}
                           </span>
                           <span className="font-mono text-xs font-bold text-[#F2541B] tabular-nums">
-                            {q.lastScore ?? q.avgScore}/100
+                            {q.avgScore}/100
                           </span>
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">

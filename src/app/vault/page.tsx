@@ -119,7 +119,7 @@ export default function VaultPage() {
         <div className="flex items-center gap-2.5">
           <Archive className="h-5 w-5 text-[#1557C0]" />
           <h2 className="text-lg font-extrabold text-[#0A224E] dark:text-white">
-            {activeRole} History &amp; Question Bank
+            {activeRole} History &amp; Bank
           </h2>
         </div>
 
@@ -131,7 +131,7 @@ export default function VaultPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#1557C0]/30 bg-[#EEF4FF] px-3.5 py-2 text-xs font-bold text-[#1557C0] hover:bg-[#1557C0]/15 dark:bg-[#1557C0]/20 dark:text-sky-300"
             >
               <FileJson className="h-3.5 w-3.5" />
-              Admin: Add Questions
+              Add Questions
             </button>
           )}
 

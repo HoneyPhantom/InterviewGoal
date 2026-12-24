@@ -149,6 +149,7 @@ export interface RoadmapNote {
   scopeType: RoadmapNoteScopeType;
   scopeId: string;
   scopeLabel: string;
+  questionId?: string | null;
   heading: string;
   content: string;
   viewCount: number;

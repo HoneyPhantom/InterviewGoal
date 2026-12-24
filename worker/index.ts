@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  buildAuthorizedModelChain,
   checkUserModelAccess,
   DEFAULT_GEMINI_MODEL,
   getRestrictedQuotaKey,
@@ -278,7 +279,7 @@ app.use("/api/*", async (c, next) => {
 // Single-call bootstrap for minimum Worker invocations
 app.get("/api/bootstrap", async (c) => {
   const user = c.get("user")!;
-  const [settings, questions, mocksRes, analysesRes, roadmapNotes, effectiveKey] =
+  const [settings, questions, mocksRes, analysesRes, notesResult, effectiveKey] =
     await Promise.all([
       getUserSettings(c.env.DB, user.id, user.defaultRole),
       getQuestionsForUser(c.env.DB, user.id),
@@ -292,7 +293,7 @@ app.get("/api/bootstrap", async (c) => {
       )
         .bind(user.id)
         .all<Record<string, unknown>>(),
-      getRoadmapNotes(c.env.DB),
+      getRoadmapNotes(c.env.DB, { limit: 100, offset: 0 }),
       resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
     ]);
 
@@ -323,7 +324,9 @@ app.get("/api/bootstrap", async (c) => {
     questions,
     mocks,
     analyses,
-    roadmapNotes,
+    roadmapNotes: notesResult.notes,
+    totalNotesCount: notesResult.totalCount,
+    notesHasMore: notesResult.hasMore,
     dailyByRole: {
       "SDE/SWE": findLatestDaily("SDE/SWE"),
       QuantDeveloper: findLatestDaily("QuantDeveloper"),
@@ -348,6 +351,7 @@ app.get("/api/admin/users", async (c) => {
 const AdminLimitSchema = z.object({
   neonDailyLimit: z.number().int().min(0).max(10000).optional(),
   hydrogenDailyLimit: z.number().int().min(0).max(10000).optional(),
+  geminiModel: z.string().optional(),
   resetTodayUsage: z.boolean().optional(),
 });
 
@@ -378,10 +382,39 @@ app.put("/api/admin/users/:id/limits", async (c) => {
     );
   }
 
-  const nextNeonLimit =
+  if (
+    parsed.data.geminiModel !== undefined &&
+    !isValidGeminiModel(parsed.data.geminiModel)
+  ) {
+    return c.json(
+      { error: `Unsupported Gemini model: ${parsed.data.geminiModel}` },
+      { status: 400 }
+    );
+  }
+
+  let nextNeonLimit =
     parsed.data.neonDailyLimit ?? Number(existing.neon_daily_limit ?? 0);
-  const nextHydrogenLimit =
+  let nextHydrogenLimit =
     parsed.data.hydrogenDailyLimit ?? Number(existing.hydrogen_daily_limit ?? 0);
+
+  if (parsed.data.geminiModel === "gemini-4-neon") {
+    if (parsed.data.neonDailyLimit === 0) {
+      return c.json(
+        { error: "Set Neon daily limit > 0 to assign Gemini 4 Neon." },
+        { status: 400 }
+      );
+    }
+    if (nextNeonLimit <= 0) nextNeonLimit = 5;
+  }
+  if (parsed.data.geminiModel === "gemini-4-hydrogen") {
+    if (parsed.data.hydrogenDailyLimit === 0) {
+      return c.json(
+        { error: "Set Hydrogen daily limit > 0 to assign Gemini 4 Hydrogen." },
+        { status: 400 }
+      );
+    }
+    if (nextHydrogenLimit <= 0) nextHydrogenLimit = 5;
+  }
 
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
@@ -399,6 +432,18 @@ app.put("/api/admin/users/:id/limits", async (c) => {
       targetUserId
     ),
   ];
+
+  if (parsed.data.geminiModel !== undefined) {
+    const fallbackRole =
+      existing.default_role === "SDE/SWE" ? "SDE/SWE" : "QuantDeveloper";
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO user_settings (user_id, gemini_model, default_role, theme)
+         VALUES (?, ?, ?, 'light')
+         ON CONFLICT(user_id) DO UPDATE SET gemini_model = excluded.gemini_model`
+      ).bind(targetUserId, parsed.data.geminiModel, fallbackRole)
+    );
+  }
 
   // If admin revoked access to Neon or Hydrogen while user had it selected, revert setting to safe default
   if (nextNeonLimit <= 0) {
@@ -422,11 +467,14 @@ app.put("/api/admin/users/:id/limits", async (c) => {
 });
 
 // Shared Roadmap Notes (Personal + Public All Users list, with view counter on expand)
+const VIEW_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours per user per note
+
 const CreateRoadmapNoteSchema = z.object({
   role: z.enum(["SDE/SWE", "QuantDeveloper"]),
   scopeType: z.enum(["branch", "subtopic", "leaf"]),
   scopeId: z.string().min(1).max(160),
   scopeLabel: z.string().min(1).max(200),
+  questionId: z.string().min(1).max(160).optional(),
   heading: z.string().trim().min(1, "Heading is required").max(160),
   content: z.string().trim().min(1, "Notes body is required").max(20000),
 });
@@ -437,8 +485,37 @@ const UpdateRoadmapNoteSchema = z.object({
 });
 
 app.get("/api/roadmap-notes", async (c) => {
-  const notes = await getRoadmapNotes(c.env.DB);
-  return c.json({ notes });
+  const limitRaw = c.req.query("limit");
+  const offsetRaw = c.req.query("offset");
+  const search = c.req.query("search") || undefined;
+  const roleParam = c.req.query("role");
+  const scopeIdsRaw = c.req.query("scopeIds");
+  const userId = c.req.query("userId") || undefined;
+  const questionId = c.req.query("questionId") || undefined;
+
+  const limit = limitRaw ? Number(limitRaw) : 100;
+  const offset = offsetRaw ? Number(offsetRaw) : 0;
+  const role: JobRole | undefined =
+    roleParam === "SDE/SWE" || roleParam === "QuantDeveloper"
+      ? roleParam
+      : undefined;
+  const scopeIds = scopeIdsRaw
+    ? scopeIdsRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : undefined;
+
+  const result = await getRoadmapNotes(c.env.DB, {
+    limit: Number.isFinite(limit) ? limit : 100,
+    offset: Number.isFinite(offset) ? offset : 0,
+    search,
+    role,
+    scopeIds,
+    userId,
+    questionId,
+  });
+  return c.json(result);
 });
 
 app.post("/api/roadmap-notes", async (c) => {
@@ -458,8 +535,8 @@ app.post("/api/roadmap-notes", async (c) => {
   const d = parsed.data;
   await c.env.DB.prepare(
     `INSERT INTO roadmap_notes (
-      id, user_id, username, role, scope_type, scope_id, scope_label, heading, content, view_count, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      id, user_id, username, role, scope_type, scope_id, scope_label, question_id, heading, content, view_count, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
   )
     .bind(
       noteId,
@@ -469,6 +546,7 @@ app.post("/api/roadmap-notes", async (c) => {
       d.scopeType,
       d.scopeId.trim(),
       d.scopeLabel.trim(),
+      d.questionId ?? null,
       d.heading,
       d.content,
       now,
@@ -540,27 +618,60 @@ app.delete("/api/roadmap-notes/:id", async (c) => {
   if (existing.user_id !== user.id && !user.isAdmin) {
     return c.json({ error: "You can only delete your own notes." }, { status: 403 });
   }
-  await c.env.DB.prepare("DELETE FROM roadmap_notes WHERE id = ?")
-    .bind(noteId)
-    .run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM roadmap_notes WHERE id = ?").bind(noteId),
+    c.env.DB.prepare("DELETE FROM roadmap_note_views WHERE note_id = ?").bind(
+      noteId
+    ),
+  ]);
   return c.json({ ok: true });
 });
 
 app.post("/api/roadmap-notes/:id/view", async (c) => {
+  const user = c.get("user")!;
   const noteId = c.req.param("id");
-  const existing = await c.env.DB.prepare(
-    "SELECT id FROM roadmap_notes WHERE id = ?"
-  )
-    .bind(noteId)
-    .first<{ id: string }>();
-  if (!existing) {
+  const [existingNote, lastView] = await Promise.all([
+    c.env.DB.prepare("SELECT id, view_count FROM roadmap_notes WHERE id = ?")
+      .bind(noteId)
+      .first<{ id: string; view_count: number }>(),
+    c.env.DB.prepare(
+      "SELECT last_viewed_at FROM roadmap_note_views WHERE note_id = ? AND user_id = ?"
+    )
+      .bind(noteId, user.id)
+      .first<{ last_viewed_at: string }>(),
+  ]);
+
+  if (!existingNote) {
     return c.json({ error: "Note not found" }, { status: 404 });
   }
-  await c.env.DB.prepare(
-    "UPDATE roadmap_notes SET view_count = view_count + 1 WHERE id = ?"
-  )
-    .bind(noteId)
-    .run();
+
+  const nowMs = Date.now();
+  const lastMs = lastView?.last_viewed_at
+    ? Date.parse(lastView.last_viewed_at)
+    : 0;
+  const shouldIncrement =
+    !lastView || !Number.isFinite(lastMs) || nowMs - lastMs >= VIEW_COOLDOWN_MS;
+
+  if (!shouldIncrement) {
+    return c.json({
+      id: noteId,
+      viewCount: Number(existingNote.view_count ?? 0),
+      incremented: false,
+    });
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE roadmap_notes SET view_count = view_count + 1 WHERE id = ?"
+    ).bind(noteId),
+    c.env.DB.prepare(
+      `INSERT INTO roadmap_note_views (note_id, user_id, last_viewed_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(note_id, user_id) DO UPDATE SET last_viewed_at = excluded.last_viewed_at`
+    ).bind(noteId, user.id, nowIso),
+  ]);
+
   const updated = await c.env.DB.prepare(
     "SELECT view_count FROM roadmap_notes WHERE id = ?"
   )
@@ -568,7 +679,8 @@ app.post("/api/roadmap-notes/:id/view", async (c) => {
     .first<{ view_count: number }>();
   return c.json({
     id: noteId,
-    viewCount: Number(updated?.view_count ?? 1),
+    viewCount: Number(updated?.view_count ?? Number(existingNote.view_count ?? 0) + 1),
+    incremented: true,
   });
 });
 
@@ -787,7 +899,7 @@ app.delete("/api/questions/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// Per-user note, flag, bookmark persistence
+// Per-user note, flag, bookmark persistence (personal notes also publish into All Users notes)
 app.patch("/api/questions/:id/note", async (c) => {
   const user = c.get("user")!;
   const qId = c.req.param("id");
@@ -795,6 +907,7 @@ app.patch("/api/questions/:id/note", async (c) => {
     personalNote?: string;
     flaggedDifficult?: boolean;
     bookmarked?: boolean;
+    role?: JobRole;
   };
 
   await c.env.DB.prepare(
@@ -818,7 +931,98 @@ app.patch("/api/questions/:id/note", async (c) => {
     )
     .run();
 
-  return c.json({ ok: true });
+  let publishedNote: ReturnType<typeof mapRoadmapNoteRow> | null = null;
+  let deletedNoteId: string | undefined;
+
+  if (body.personalNote !== undefined) {
+    const trimmedNote = body.personalNote.trim();
+    const autoNoteId = `qnote_${user.id}_${qId}`;
+
+    if (trimmedNote.length === 0) {
+      await c.env.DB.batch([
+        c.env.DB.prepare("DELETE FROM roadmap_notes WHERE id = ?").bind(
+          autoNoteId
+        ),
+        c.env.DB.prepare("DELETE FROM roadmap_note_views WHERE note_id = ?").bind(
+          autoNoteId
+        ),
+      ]);
+      deletedNoteId = autoNoteId;
+    } else {
+      const qRow = await c.env.DB.prepare(
+        "SELECT id, topic_id, topic, for_swe, for_quant, question FROM questions WHERE id = ?"
+      )
+        .bind(qId)
+        .first<{
+          id: string;
+          topic_id: string;
+          topic: string;
+          for_swe: number;
+          for_quant: number;
+          question: string;
+        }>();
+
+      if (qRow) {
+        const noteRole: JobRole =
+          body.role === "SDE/SWE" && qRow.for_swe
+            ? "SDE/SWE"
+            : body.role === "QuantDeveloper" && qRow.for_quant
+              ? "QuantDeveloper"
+              : qRow.for_quant && (!qRow.for_swe || user.defaultRole !== "SDE/SWE")
+                ? "QuantDeveloper"
+                : "SDE/SWE";
+
+        const rawFirst =
+          qRow.question
+            .replace(/[`*_#$>]/g, "")
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .find(Boolean) || qRow.topic;
+        const heading =
+          rawFirst.length > 96 ? `${rawFirst.slice(0, 93)}...` : rawFirst;
+        const now = new Date().toISOString();
+
+        await c.env.DB.prepare(
+          `INSERT INTO roadmap_notes (
+            id, user_id, username, role, scope_type, scope_id, scope_label, question_id, heading, content, view_count, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, 'leaf', ?, ?, ?, ?, ?, 0, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            role = excluded.role,
+            scope_id = excluded.scope_id,
+            scope_label = excluded.scope_label,
+            question_id = excluded.question_id,
+            heading = excluded.heading,
+            content = excluded.content,
+            updated_at = excluded.updated_at`
+        )
+          .bind(
+            autoNoteId,
+            user.id,
+            user.username,
+            noteRole,
+            qRow.topic_id,
+            qRow.topic,
+            qId,
+            heading,
+            trimmedNote,
+            now,
+            now
+          )
+          .run();
+
+        const noteRow = await c.env.DB.prepare(
+          "SELECT * FROM roadmap_notes WHERE id = ?"
+        )
+          .bind(autoNoteId)
+          .first<Record<string, unknown>>();
+        if (noteRow) {
+          publishedNote = mapRoadmapNoteRow(noteRow);
+        }
+      }
+    }
+  }
+
+  return c.json({ ok: true, publishedNote, deletedNoteId });
 });
 
 // Create Mock (Create / Remix / Daily) — 0 Gemini calls!
@@ -917,10 +1121,7 @@ app.post("/api/mocks", async (c) => {
           ? Math.min(40, body.questionCount)
           : filteredPool.length;
       selected = filteredPool
-        .sort(
-          (a, b) =>
-            (a.lastScore ?? a.avgScore) - (b.lastScore ?? b.avgScore)
-        )
+        .sort((a, b) => a.avgScore - b.avgScore)
         .slice(0, limit);
     } else {
       let pool = roleQuestions.filter((q) => matchesDifficulty(q.difficulty));
@@ -1106,6 +1307,85 @@ app.get("/api/mocks/:id", async (c) => {
   });
 });
 
+app.put("/api/mocks/:id", async (c) => {
+  const user = c.get("user")!;
+  const mockId = c.req.param("id");
+  const mockRow = await c.env.DB.prepare(
+    "SELECT * FROM mocks WHERE id = ? AND user_id = ?"
+  )
+    .bind(mockId, user.id)
+    .first<Record<string, unknown>>();
+
+  if (!mockRow) {
+    return c.json({ error: "Mock not found" }, { status: 404 });
+  }
+  const existing = mapMockRow(mockRow);
+  if (existing.status === "submitted" || existing.status === "evaluated") {
+    return c.json(
+      { error: "Submitted mocks cannot be overwritten as drafts." },
+      { status: 400 }
+    );
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+    remainingSeconds?: number;
+    currentQuestionIndex?: number;
+    status?: "in_progress" | "paused";
+    questionStates?: Record<string, Partial<MockQuestionState>>;
+  };
+
+  const mergedStates: Record<string, MockQuestionState> = {
+    ...existing.questionStates,
+  };
+  if (body.questionStates) {
+    for (const [qId, patch] of Object.entries(body.questionStates)) {
+      if (mergedStates[qId]) {
+        mergedStates[qId] = { ...mergedStates[qId], ...patch };
+      }
+    }
+  }
+
+  const nextRemaining =
+    typeof body.remainingSeconds === "number"
+      ? Math.max(0, Math.min(existing.timeLimitSeconds, Math.round(body.remainingSeconds)))
+      : existing.remainingSeconds;
+  const maxIdx = Math.max(0, existing.questionIds.length - 1);
+  const nextIndex =
+    typeof body.currentQuestionIndex === "number"
+      ? Math.max(0, Math.min(maxIdx, Math.round(body.currentQuestionIndex)))
+      : existing.currentQuestionIndex;
+  const nextStatus: MockTest["status"] =
+    body.status === "paused" || body.status === "in_progress"
+      ? body.status
+      : existing.status;
+
+  await c.env.DB.prepare(
+    `UPDATE mocks SET
+      remaining_seconds = ?,
+      current_question_index = ?,
+      status = ?,
+      question_states_json = ?
+    WHERE id = ? AND user_id = ?`
+  )
+    .bind(
+      nextRemaining,
+      nextIndex,
+      nextStatus,
+      JSON.stringify(mergedStates),
+      mockId,
+      user.id
+    )
+    .run();
+
+  const updatedRow = await c.env.DB.prepare(
+    "SELECT * FROM mocks WHERE id = ? AND user_id = ?"
+  )
+    .bind(mockId, user.id)
+    .first<Record<string, unknown>>();
+
+  return c.json({ mock: updatedRow ? mapMockRow(updatedRow) : existing });
+});
+
 app.delete("/api/mocks/:id", async (c) => {
   const user = c.get("user")!;
   const mockId = c.req.param("id");
@@ -1224,27 +1504,35 @@ app.post("/api/mocks/:id/submit", async (c) => {
         c.env.DB,
         c.env.GEMINI_API_KEY
       );
-      const accessCheck = checkUserModelAccess(
+      const { chain, preFallbackReason } = buildAuthorizedModelChain(
         settings.geminiModel,
         user.modelQuota,
         user.isAdmin
       );
-      const requestedModel = accessCheck.allowed
-        ? settings.geminiModel
-        : DEFAULT_GEMINI_MODEL;
 
       const graded = await gradeMockSubmissionEdge({
         apiKey: effectiveKey,
-        model: requestedModel,
+        candidateModels: chain,
         mockTitle: mock.title,
         items: submissionItems,
       });
       gradingStatus = "graded";
       gradingModel = graded.modelUsed;
       overallScore = graded.overallScore;
-      summaryFeedback = accessCheck.allowed
-        ? graded.summaryFeedback
-        : `${graded.summaryFeedback} (${accessCheck.reason} Graded with ${graded.modelUsed} instead.)`;
+      const fallbackNotes: string[] = [];
+      if (preFallbackReason) {
+        fallbackNotes.push(
+          `${preFallbackReason} Automatically fell back to ${graded.modelUsed}.`
+        );
+      } else if (graded.fallbackFrom) {
+        fallbackNotes.push(
+          `${graded.fallbackFrom} hit quota/capacity; automatically fell back to ${graded.modelUsed}.`
+        );
+      }
+      summaryFeedback =
+        fallbackNotes.length > 0
+          ? `${graded.summaryFeedback} (${fallbackNotes.join(" ")})`
+          : graded.summaryFeedback;
       graded.results.forEach((r) => evalById.set(r.questionId, r));
 
       const usedRestrictedKey = getRestrictedQuotaKey(graded.modelUsed);
@@ -1563,7 +1851,24 @@ app.put("/api/settings", async (c) => {
     geminiApiKey?: string;
   };
   const current = await getUserSettings(c.env.DB, user.id, user.defaultRole);
-  const requestedModel = body.geminiModel || current.geminiModel;
+
+  if (
+    !user.isAdmin &&
+    typeof body.geminiModel === "string" &&
+    body.geminiModel !== current.geminiModel
+  ) {
+    return c.json(
+      {
+        error:
+          "Only admin can change your Gemini grading model. Flash models with auto-fallback are enabled for all users.",
+      },
+      { status: 403 }
+    );
+  }
+
+  const requestedModel = user.isAdmin
+    ? body.geminiModel || current.geminiModel
+    : current.geminiModel;
 
   if (!isValidGeminiModel(requestedModel)) {
     return c.json(

@@ -14,7 +14,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import type {
@@ -42,6 +42,10 @@ export function RoadmapNotesModal({
   const {
     user,
     roadmapNotes,
+    notesHasMore,
+    totalNotesCount,
+    loadingMoreNotes,
+    loadMoreRoadmapNotes,
     upsertRoadmapNoteLocal,
     removeRoadmapNoteLocal,
     patchNoteViewLocal,
@@ -57,6 +61,7 @@ export function RoadmapNotesModal({
   const [error, setError] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const viewedInSessionRef = useRef<Set<string>>(new Set());
 
   const scopeSet = useMemo(() => {
     if (!target) return new Set<string>();
@@ -66,16 +71,21 @@ export function RoadmapNotesModal({
   const scopedNotes = useMemo(() => {
     if (!target) return [];
     const term = search.trim().toLowerCase();
-    return roadmapNotes.filter((n) => {
-      if (!scopeSet.has(n.scopeId)) return false;
-      if (!term) return true;
-      return (
-        n.heading.toLowerCase().includes(term) ||
-        n.content.toLowerCase().includes(term) ||
-        n.username.toLowerCase().includes(term) ||
-        n.scopeLabel.toLowerCase().includes(term)
+    return roadmapNotes
+      .filter((n) => {
+        if (!scopeSet.has(n.scopeId)) return false;
+        if (!term) return true;
+        return (
+          n.heading.toLowerCase().includes(term) ||
+          n.content.toLowerCase().includes(term) ||
+          n.username.toLowerCase().includes(term) ||
+          n.scopeLabel.toLowerCase().includes(term)
+        );
+      })
+      .sort(
+        (a, b) =>
+          b.viewCount - a.viewCount || b.updatedAt.localeCompare(a.updatedAt)
       );
-    });
   }, [target, roadmapNotes, scopeSet, search]);
 
   const personalNotes = useMemo(
@@ -183,9 +193,8 @@ export function RoadmapNotesModal({
       return next;
     });
 
-    if (!currentlyOpen) {
-      // Increment views count on every expand click
-      patchNoteViewLocal(note.id, note.viewCount + 1);
+    if (!currentlyOpen && !viewedInSessionRef.current.has(note.id)) {
+      viewedInSessionRef.current.add(note.id);
       try {
         const res = await fetch(
           `/api/roadmap-notes/${encodeURIComponent(note.id)}/view`,
@@ -235,7 +244,7 @@ export function RoadmapNotesModal({
           </button>
         </div>
 
-        {/* Two Top Tabs: Personal vs All Users + Search + New Note Button */}
+        {/* Two Top Tabs: My Notes vs All Users + Search + New Note Button */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-slate-800 dark:bg-slate-950">
           <div className="flex items-center gap-1 rounded-xl bg-slate-200/70 p-1 text-xs font-bold dark:bg-slate-800">
             <button
@@ -248,7 +257,7 @@ export function RoadmapNotesModal({
               }`}
             >
               <User className="h-3.5 w-3.5" />
-              Your Personal List ({personalNotes.length})
+              My Notes ({personalNotes.length})
             </button>
             <button
               type="button"
@@ -470,6 +479,30 @@ export function RoadmapNotesModal({
                   </div>
                 );
               })}
+
+              {notesHasMore && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMoreNotes}
+                    onClick={() =>
+                      loadMoreRoadmapNotes(
+                        search.trim() ? { search: search.trim() } : undefined
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-[#0A224E] hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {loadingMoreNotes ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Loading Notes...
+                      </>
+                    ) : (
+                      `Load More Notes (${roadmapNotes.length} / ${totalNotesCount})`
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -120,7 +120,10 @@ function isRetryableToFallback(err: unknown, model: string): boolean {
     msg.includes("high demand") ||
     msg.includes("service_unavailable") ||
     msg.includes("timeout") ||
-    msg.includes("aborted")
+    msg.includes("aborted") ||
+    msg.includes("empty grading") ||
+    err instanceof SyntaxError ||
+    err instanceof z.ZodError
   ) {
     return true;
   }
@@ -167,6 +170,7 @@ export type GeminiGradingOutput = Omit<
     improvedAnswer: string;
   }>;
   modelUsed: string;
+  fallbackFrom?: string;
 };
 
 const GRADING_JSON_SCHEMA = {
@@ -245,6 +249,7 @@ function compactText(text: string, maxChars: number): string {
 export async function gradeMockSubmissionEdge(params: {
   apiKey?: string;
   model?: string;
+  candidateModels?: string[];
   mockTitle: string;
   items: SubmissionAnswerInput[];
 }): Promise<GeminiGradingOutput> {
@@ -260,7 +265,10 @@ export async function gradeMockSubmissionEdge(params: {
   });
 
   const preferred = params.model || DEFAULT_GEMINI_MODEL;
-  const candidates = getFallbackModelChain(preferred);
+  const candidates =
+    params.candidateModels && params.candidateModels.length > 0
+      ? params.candidateModels
+      : getFallbackModelChain(preferred);
 
   // Compact yet complete context per question to conserve input tokens without losing key rubric details
   const itemsBlock = params.items
@@ -387,6 +395,7 @@ Token Efficiency Rules (be dense, concrete, never verbose):
         summaryFeedback: parsed.summaryFeedback,
         results: normalizedResults,
         modelUsed: model,
+        fallbackFrom: model !== candidates[0] ? candidates[0] : undefined,
       };
     } catch (err: unknown) {
       lastError = err;

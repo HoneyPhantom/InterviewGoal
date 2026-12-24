@@ -2,36 +2,107 @@
 
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Database,
+  Eye,
   FileJson,
   Loader2,
   Pencil,
   Play,
   Search,
   Share2,
+  StickyNote,
   Trash2,
+  User,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useApp } from "@/components/AppContext";
 import { EditQuestionModal } from "@/components/EditQuestionModal";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
+import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { RoadmapTree } from "@/components/RoadmapTree";
 import { getQuestionTitle } from "@/lib/presets";
 import { LEAF_BY_ID } from "@/lib/roadmap";
-import type { MockTest, QuestionRecord } from "@/types/domain";
+import type { MockTest, QuestionRecord, RoadmapNote } from "@/types/domain";
 
 export default function RoadmapPage() {
   const router = useRouter();
-  const { user, activeRole, questions, refreshBootstrap } = useApp();
+  const {
+    user,
+    activeRole,
+    questions,
+    roadmapNotes,
+    totalNotesCount,
+    notesHasMore,
+    loadingMoreNotes,
+    loadMoreRoadmapNotes,
+    patchNoteViewLocal,
+    refreshBootstrap,
+  } = useApp();
   const [selectedLeafId, setSelectedLeafId] = useState<string | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [notesSearch, setNotesSearch] = useState("");
+  const [notesFilterMine, setNotesFilterMine] = useState(false);
+  const [showTopNotes, setShowTopNotes] = useState(false);
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const viewedNotesRef = useRef<Set<string>>(new Set());
   const [launching, setLaunching] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<QuestionRecord | null>(
     null
   );
   const [error, setError] = useState<string | null>(null);
+
+  const matchingNotes = useMemo(() => {
+    const term = notesSearch.trim().toLowerCase();
+    return roadmapNotes
+      .filter((n) => {
+        if (notesFilterMine && n.userId !== user?.id) return false;
+        if (!term) return n.role === activeRole;
+        return (
+          n.heading.toLowerCase().includes(term) ||
+          n.content.toLowerCase().includes(term) ||
+          n.scopeLabel.toLowerCase().includes(term) ||
+          n.scopeId.toLowerCase().includes(term) ||
+          n.username.toLowerCase().includes(term)
+        );
+      })
+      .sort(
+        (a, b) =>
+          b.viewCount - a.viewCount || b.updatedAt.localeCompare(a.updatedAt)
+      );
+  }, [roadmapNotes, notesSearch, notesFilterMine, user?.id, activeRole]);
+
+  const toggleNoteExpand = async (note: RoadmapNote) => {
+    const isOpen = expandedNoteIds.has(note.id);
+    setExpandedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (isOpen) next.delete(note.id);
+      else next.add(note.id);
+      return next;
+    });
+    if (!isOpen && !viewedNotesRef.current.has(note.id)) {
+      viewedNotesRef.current.add(note.id);
+      try {
+        const res = await fetch(
+          `/api/roadmap-notes/${encodeURIComponent(note.id)}/view`,
+          { method: "POST" }
+        );
+        if (res.ok) {
+          const json = (await res.json()) as { viewCount?: number };
+          if (typeof json.viewCount === "number") {
+            patchNoteViewLocal(note.id, json.viewCount);
+          }
+        }
+      } catch {
+        // Ignore telemetry errors
+      }
+    }
+  };
 
   const roleQuestions = useMemo(
     () =>
@@ -105,15 +176,17 @@ export default function RoadmapPage() {
     await refreshBootstrap();
   };
 
+  const showNotesResults = notesSearch.trim().length > 0 || showTopNotes;
+
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h2 className="text-lg font-extrabold text-[#0A224E] dark:text-white">
-            {activeRole} Roadmap &amp; Bank
+            {activeRole} Roadmap
           </h2>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Click a topic leaf to filter questions or start a drill
+            Click a topic leaf to filter questions, view shared notes, or start a drill
           </p>
         </div>
 
@@ -125,7 +198,7 @@ export default function RoadmapPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#1557C0]/30 bg-[#EEF4FF] px-3.5 py-2 text-xs font-bold text-[#1557C0] hover:bg-[#1557C0]/15 dark:bg-[#1557C0]/20 dark:text-sky-300"
             >
               <FileJson className="h-3.5 w-3.5" />
-              Admin: Add Questions
+              Add Questions
             </button>
           )}
           <button
@@ -150,6 +223,152 @@ export default function RoadmapPage() {
           {error}
         </div>
       )}
+
+      {/* Search All Roadmap Notes */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <StickyNote className="h-4 w-4 text-[#1557C0]" />
+            <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
+              Search All Notes
+            </h3>
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {totalNotesCount || roadmapNotes.length}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={notesSearch}
+                onChange={(e) => setNotesSearch(e.target.value)}
+                placeholder="Search note headings, content, @user..."
+                className="w-64 rounded-xl border border-slate-300 bg-white py-1.5 pr-3 pl-8 text-xs outline-none focus:border-[#1557C0] dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setNotesFilterMine((v) => !v)}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                notesFilterMine
+                  ? "border-[#0CA84B] bg-[#ECFDF3] text-[#0CA84B] dark:bg-[#0CA84B]/20 dark:text-emerald-300"
+                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              {notesFilterMine ? "My Notes" : "All Users"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowTopNotes((v) => !v)}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                showNotesResults
+                  ? "border-[#1557C0] bg-[#EEF4FF] text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300"
+                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+              }`}
+            >
+              {showNotesResults ? "Hide Notes" : "Browse Top Notes"}
+            </button>
+
+            {notesHasMore && (
+              <button
+                type="button"
+                disabled={loadingMoreNotes}
+                onClick={() =>
+                  loadMoreRoadmapNotes(
+                    notesSearch.trim()
+                      ? { search: notesSearch.trim() }
+                      : undefined
+                  )
+                }
+                className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-[#1557C0] hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
+              >
+                {loadingMoreNotes ? "Loading..." : "Search Server"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showNotesResults && (
+          <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            {matchingNotes.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No matching notes found.
+                {notesHasMore ? " Try Search Server to query older notes." : ""}
+              </p>
+            ) : (
+              matchingNotes.slice(0, 12).map((note) => {
+                const isOpen = expandedNoteIds.has(note.id);
+                const isLeafScope = LEAF_BY_ID.has(note.scopeId);
+                return (
+                  <div
+                    key={note.id}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950"
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => toggleNoteExpand(note)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggleNoteExpand(note);
+                        }
+                      }}
+                      className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-slate-100/70 dark:hover:bg-slate-900"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        {isOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#1557C0]" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        )}
+                        <span className="truncate text-xs font-bold text-[#0A224E] dark:text-white">
+                          {note.heading}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          <User className="h-2.5 w-2.5" />@{note.username}
+                        </span>
+                        <span className="hidden truncate rounded bg-[#EEF4FF] px-2 py-0.5 text-[11px] font-semibold text-[#1557C0] sm:inline dark:bg-[#1557C0]/20 dark:text-sky-300">
+                          {note.scopeLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          <Eye className="h-3 w-3 text-[#1557C0]" />
+                          {note.viewCount}
+                        </span>
+                        {isLeafScope && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLeafId(note.scopeId);
+                            }}
+                            className="rounded-lg border border-[#1557C0]/30 bg-white px-2 py-1 text-[11px] font-bold text-[#1557C0] hover:bg-[#EEF4FF] dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
+                          >
+                            Filter Topic
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isOpen && (
+                      <div className="border-t border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+                        <MarkdownRenderer content={note.content} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Interactive Roadmap Tree */}
       <RoadmapTree

@@ -222,7 +222,7 @@ export function getRemixEligibleQuestions(
 
   for (const q of roleQuestions) {
     const reasons: string[] = [];
-    const effectiveScore = q.lastScore ?? q.avgScore;
+    const effectiveScore = q.avgScore;
     const hasAttempt = q.attemptCount > 0;
     const lowScore = hasAttempt && effectiveScore <= 60;
     const flagged = q.flaggedDifficult || q.flagCount > 0;
@@ -245,8 +245,8 @@ export function getRemixEligibleQuestions(
   }
 
   eligible.sort((a, b) => {
-    const scoreA = a.lastScore ?? a.avgScore ?? 0;
-    const scoreB = b.lastScore ?? b.avgScore ?? 0;
+    const scoreA = a.avgScore ?? 0;
+    const scoreB = b.avgScore ?? 0;
     return scoreA - scoreB;
   });
 
@@ -419,7 +419,7 @@ export function computeDashboardAnalytics(
     };
     cur.sumScore += q.avgScore;
     cur.attempts += 1;
-    if ((q.lastScore ?? q.avgScore) <= 60 || q.flaggedDifficult) {
+    if (q.avgScore <= 60 || q.flaggedDifficult) {
       cur.weakCount += 1;
     }
     if (q.lastMistakeCategory && q.lastMistakeCategory !== "None") {
@@ -607,7 +607,7 @@ export function computeDashboardAnalytics(
 
   const weakQuestionsCount = roleQuestions.filter(
     (q) =>
-      (q.attemptCount > 0 && (q.lastScore ?? q.avgScore) <= 60) ||
+      (q.attemptCount > 0 && q.avgScore <= 60) ||
       q.flaggedDifficult
   ).length;
   const totalErrorsCount = sortedMistakes.reduce((s, [, c]) => s + c, 0);

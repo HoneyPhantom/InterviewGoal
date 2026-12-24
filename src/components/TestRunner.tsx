@@ -18,6 +18,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Save,
   Send,
   Star,
 } from "lucide-react";
@@ -76,6 +77,7 @@ export function TestRunner({ mockId }: { mockId: string }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [savingExit, setSavingExit] = useState(false);
 
   const mockRef = useRef<MockTest | null>(null);
   useEffect(() => {
@@ -404,6 +406,33 @@ export function TestRunner({ mockId }: { mockId: string }) {
     });
   };
 
+  const handleSaveAndExit = async () => {
+    if (!mock || savingExit) return;
+    setSavingExit(true);
+    const updated: MockTest = { ...mock, status: "paused" };
+    saveLocalSnapshot(updated);
+    try {
+      const res = await fetch(`/api/mocks/${encodeURIComponent(mockId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          remainingSeconds: updated.remainingSeconds,
+          currentQuestionIndex: updated.currentQuestionIndex,
+          status: "paused",
+          questionStates: updated.questionStates,
+        }),
+      });
+      if (res.ok) {
+        localStorage.removeItem(`ig_mock_${mockId}`);
+        await refreshBootstrap();
+      }
+    } catch {
+      // Keep localStorage snapshot so local resume still works offline
+    } finally {
+      router.push("/vault");
+    }
+  };
+
   const handleSubmitTest = async () => {
     if (!mock || submitting) return;
     setSubmitting(true);
@@ -507,13 +536,17 @@ export function TestRunner({ mockId }: { mockId: string }) {
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
-            onClick={() => {
-              saveLocalSnapshot();
-              router.push("/vault");
-            }}
-            className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            disabled={savingExit || submitting}
+            onClick={handleSaveAndExit}
+            title="Save progress to server and exit so you can resume on any device"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Exit
+            {savingExit ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1557C0]" />
+            ) : (
+              <Save className="h-3.5 w-3.5 text-[#1557C0]" />
+            )}
+            <span>{savingExit ? "Saving..." : "Save & Exit"}</span>
           </button>
           <div className="min-w-0">
             <div className="truncate text-sm font-bold text-[#0A224E] dark:text-white">
@@ -615,6 +648,22 @@ export function TestRunner({ mockId }: { mockId: string }) {
         <div className="flex items-center gap-2 border-b border-[#F2541B]/30 bg-[#FFF5F0] px-4 py-2 text-xs font-medium text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
           <AlertCircle className="h-4 w-4" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {!error && mock.remainingSeconds === 0 && (
+        <div className="flex items-center justify-between gap-2 border-b border-[#F2541B]/30 bg-[#FFF5F0] px-4 py-2 text-xs font-semibold text-[#C83D0B] dark:bg-[#F2541B]/15 dark:text-orange-300">
+          <div className="flex items-center gap-2">
+            <Clock className="h-4 w-4" />
+            <span>Time is up! Review your answers or submit for grading.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubmitModalOpen(true)}
+            className="rounded-lg bg-[#0CA84B] px-3 py-1 text-xs font-bold text-white hover:opacity-90"
+          >
+            Submit Now
+          </button>
         </div>
       )}
 

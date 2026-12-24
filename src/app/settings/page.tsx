@@ -8,7 +8,6 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
-  Lock,
   RefreshCw,
   RotateCcw,
   Save,
@@ -21,18 +20,13 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
-import {
-  checkUserModelAccess,
-  GEMINI_MODEL_BY_ID,
-  GEMINI_MODELS,
-} from "@/lib/gemini-models";
+import { GEMINI_MODEL_BY_ID, GEMINI_MODELS } from "@/lib/gemini-models";
 import type { AdminUserOverview, JobRole } from "@/types/domain";
 
 export default function SettingsPage() {
   const { user, settings, geminiConfigured, refreshBootstrap, setActiveRole } =
     useApp();
 
-  const [geminiModel, setGeminiModel] = useState(settings.geminiModel);
   const [defaultRole, setDefaultRole] = useState<JobRole>(settings.defaultRole);
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -51,7 +45,7 @@ export default function SettingsPage() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userSearch, setUserSearch] = useState("");
   const [limitDrafts, setLimitDrafts] = useState<
-    Record<string, { neon: string; hydrogen: string }>
+    Record<string, { neon: string; hydrogen: string; geminiModel: string }>
   >({});
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
   const [savedUserId, setSavedUserId] = useState<string | null>(null);
@@ -71,11 +65,15 @@ export default function SettingsPage() {
         throw new Error(data.error || "Failed to load user list");
       }
       setAdminUsers(data.users);
-      const nextDrafts: Record<string, { neon: string; hydrogen: string }> = {};
+      const nextDrafts: Record<
+        string,
+        { neon: string; hydrogen: string; geminiModel: string }
+      > = {};
       for (const u of data.users) {
         nextDrafts[u.id] = {
           neon: String(u.modelQuota.neonDailyLimit),
           hydrogen: String(u.modelQuota.hydrogenDailyLimit),
+          geminiModel: u.geminiModel,
         };
       }
       setLimitDrafts(nextDrafts);
@@ -105,12 +103,7 @@ export default function SettingsPage() {
     );
   }, [adminUsers, userSearch]);
 
-  const selectedModelMeta = GEMINI_MODEL_BY_ID.get(geminiModel);
-  const selectedAccess = checkUserModelAccess(
-    geminiModel,
-    user?.modelQuota,
-    Boolean(user?.isAdmin)
-  );
+  const assignedModelMeta = GEMINI_MODEL_BY_ID.get(settings.geminiModel);
 
   const handleTestPing = async () => {
     setPinging(true);
@@ -131,10 +124,9 @@ export default function SettingsPage() {
     setSaveError(null);
     try {
       const payload: {
-        geminiModel: string;
         defaultRole: JobRole;
         geminiApiKey?: string;
-      } = { geminiModel, defaultRole };
+      } = { defaultRole };
       if (user?.isAdmin && geminiApiKey.trim()) {
         payload.geminiApiKey = geminiApiKey.trim();
       }
@@ -171,6 +163,7 @@ export default function SettingsPage() {
       const draft = limitDrafts[targetUser.id] ?? {
         neon: String(targetUser.modelQuota.neonDailyLimit),
         hydrogen: String(targetUser.modelQuota.hydrogenDailyLimit),
+        geminiModel: targetUser.geminiModel,
       };
       const neonVal =
         override?.neon ??
@@ -187,6 +180,7 @@ export default function SettingsPage() {
           body: JSON.stringify({
             neonDailyLimit: neonVal,
             hydrogenDailyLimit: hydrogenVal,
+            geminiModel: draft.geminiModel,
             resetTodayUsage: override?.resetTodayUsage ?? false,
           }),
         }
@@ -199,22 +193,19 @@ export default function SettingsPage() {
         throw new Error(data.error || "Failed to update user limit");
       }
       setAdminUsers(data.users);
-      const updatedDrafts: Record<string, { neon: string; hydrogen: string }> =
-        {};
+      const updatedDrafts: Record<
+        string,
+        { neon: string; hydrogen: string; geminiModel: string }
+      > = {};
       for (const u of data.users) {
         updatedDrafts[u.id] = {
           neon: String(u.modelQuota.neonDailyLimit),
           hydrogen: String(u.modelQuota.hydrogenDailyLimit),
+          geminiModel: u.geminiModel,
         };
       }
       setLimitDrafts(updatedDrafts);
       if (targetUser.id === user?.id) {
-        if (
-          (neonVal <= 0 && geminiModel === "gemini-4-neon") ||
-          (hydrogenVal <= 0 && geminiModel === "gemini-4-hydrogen")
-        ) {
-          setGeminiModel("gemini-3.5-flash-lite");
-        }
         await refreshBootstrap();
       }
       setSavedUserId(targetUser.id);
@@ -320,7 +311,7 @@ export default function SettingsPage() {
 
       <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <h3 className="text-sm font-bold text-[#0A224E] dark:text-white">
-          Preferences &amp; Model Selection
+          Preferences &amp; Track
         </h3>
 
         {saveError && (
@@ -332,58 +323,24 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-              Gemini Grading Model
+              Assigned AI Grading Tier
             </label>
-            <select
-              value={geminiModel}
-              onChange={(e) => setGeminiModel(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
-            >
-              <optgroup label="Standard & Free-Tier Models (Open Access)">
-                {GEMINI_MODELS.filter(
-                  (m) => !m.restrictedTo && m.family !== "Gemini 4"
-                ).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id} — {m.badge}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Gemini 4 General Models">
-                {GEMINI_MODELS.filter(
-                  (m) => !m.restrictedTo && m.family === "Gemini 4"
-                ).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.id} — {m.badge}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Gemini 4 Neon & Hydrogen (Admin Approval Required)">
-                {GEMINI_MODELS.filter((m) => Boolean(m.restrictedTo)).map((m) => {
-                  const access = checkUserModelAccess(
-                    m.id,
-                    user?.modelQuota,
-                    Boolean(user?.isAdmin)
-                  );
-                  const unlocked = (access.limit ?? 0) > 0;
-                  return (
-                    <option key={m.id} value={m.id} disabled={!unlocked}>
-                      {m.id} —{" "}
-                      {unlocked
-                        ? `${access.remaining}/${access.limit} left today`
-                        : "Locked (Admin Required)"}
-                    </option>
-                  );
-                })}
-              </optgroup>
-            </select>
-            {selectedModelMeta && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                {!selectedAccess.allowed && selectedModelMeta.restrictedTo && (
-                  <Lock className="h-3 w-3 text-[#F2541B]" />
-                )}
-                <span>{selectedModelMeta.description}</span>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-950">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <code className="font-mono text-xs font-bold text-[#0A224E] dark:text-white">
+                  {settings.geminiModel}
+                </code>
+                <span className="rounded-full bg-[#EEF4FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1557C0] dark:bg-[#1557C0]/20 dark:text-sky-300">
+                  {assignedModelMeta?.restrictedTo
+                    ? "Admin Assigned"
+                    : "Flash Auto-Fallback"}
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {assignedModelMeta?.description ||
+                  "Flash models with automatic quota fallback are enabled for all accounts. Only Admin unlocks Gemini 4 Hydrogen or Neon."}
               </p>
-            )}
+            </div>
           </div>
 
           <div>
@@ -399,7 +356,7 @@ export default function SettingsPage() {
               <option value="SDE/SWE">SDE/SWE</option>
             </select>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              All models run with compact prompts and <code className="font-mono">thinking_level: low</code> so mock grading stays rigorous while preserving end-of-day tokens.
+              Flash models automatically rotate if daily quota finishes; grading uses compact prompts (<code className="font-mono">thinking_level: low</code>) to save end-of-day tokens.
             </p>
           </div>
         </div>
@@ -533,6 +490,7 @@ export default function SettingsPage() {
                     const draft = limitDrafts[u.id] ?? {
                       neon: String(u.modelQuota.neonDailyLimit),
                       hydrogen: String(u.modelQuota.hydrogenDailyLimit),
+                      geminiModel: u.geminiModel,
                     };
                     const isSavingRow = savingUserId === u.id;
                     const isSavedRow = savedUserId === u.id;
@@ -565,9 +523,36 @@ export default function SettingsPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3">
-                          <code className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                            {u.geminiModel}
-                          </code>
+                          <select
+                            value={draft.geminiModel}
+                            onChange={(e) => {
+                              const nextModel = e.target.value;
+                              setLimitDrafts((prev) => ({
+                                ...prev,
+                                [u.id]: {
+                                  ...draft,
+                                  geminiModel: nextModel,
+                                  neon:
+                                    nextModel === "gemini-4-neon" &&
+                                    (Number(draft.neon) || 0) <= 0
+                                      ? "5"
+                                      : draft.neon,
+                                  hydrogen:
+                                    nextModel === "gemini-4-hydrogen" &&
+                                    (Number(draft.hydrogen) || 0) <= 0
+                                      ? "5"
+                                      : draft.hydrogen,
+                                },
+                              }));
+                            }}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-[11px] font-semibold dark:border-slate-700 dark:bg-slate-950"
+                          >
+                            {GEMINI_MODELS.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.id}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">

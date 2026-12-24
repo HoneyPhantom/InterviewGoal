@@ -227,13 +227,13 @@ export default function DashboardPage() {
               href="/roadmap"
               className="rounded-xl border border-[#1557C0]/30 bg-white px-4 py-2 text-xs font-bold text-[#1557C0] hover:bg-slate-50 dark:bg-slate-900 dark:text-sky-300"
             >
-              Browse Topic Roadmap
+              Browse Roadmap
             </Link>
             <Link
               href="/create"
               className="rounded-xl bg-[#1557C0] px-4 py-2 text-xs font-bold text-white hover:bg-[#10469E]"
             >
-              Create Mock
+              Start Mock
             </Link>
           </div>
         </div>

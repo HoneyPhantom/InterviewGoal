@@ -146,11 +146,18 @@ export async function ensureInitialized(
       scope_type TEXT NOT NULL CHECK(scope_type IN ('branch', 'subtopic', 'leaf')),
       scope_id TEXT NOT NULL,
       scope_label TEXT NOT NULL,
+      question_id TEXT,
       heading TEXT NOT NULL,
       content TEXT NOT NULL,
       view_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS roadmap_note_views (
+      note_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      last_viewed_at TEXT NOT NULL,
+      PRIMARY KEY (note_id, user_id)
     )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_scope ON roadmap_notes(role, scope_id, updated_at DESC)"
@@ -158,12 +165,16 @@ export async function ensureInitialized(
     db.prepare(
       "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_user ON roadmap_notes(user_id, updated_at DESC)"
     ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_views ON roadmap_notes(view_count DESC, updated_at DESC)"
+    ),
   ]);
 
-  // Idempotent column checks for existing D1 databases before 0002 / 0003
-  const [colRes, userColRes] = await Promise.all([
+  // Idempotent column checks for existing D1 databases before 0002 / 0003 / 0004
+  const [colRes, userColRes, notesColRes] = await Promise.all([
     db.prepare("PRAGMA table_info(questions)").all<{ name: string }>(),
     db.prepare("PRAGMA table_info(users)").all<{ name: string }>(),
+    db.prepare("PRAGMA table_info(roadmap_notes)").all<{ name: string }>(),
   ]);
   const hasSolveCol = (colRes.results || []).some(
     (col) => col.name === "solve_time_seconds"
@@ -175,6 +186,20 @@ export async function ensureInitialized(
       )
       .run();
   }
+
+  const hasNoteQuestionCol = (notesColRes.results || []).some(
+    (col) => col.name === "question_id"
+  );
+  if (!hasNoteQuestionCol) {
+    await db
+      .prepare("ALTER TABLE roadmap_notes ADD COLUMN question_id TEXT")
+      .run();
+  }
+  await db
+    .prepare(
+      "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_question ON roadmap_notes(question_id)"
+    )
+    .run();
 
   const userColNames = new Set((userColRes.results || []).map((c) => c.name));
   const missingUserCols: Array<[string, string]> = [
@@ -768,6 +793,7 @@ export function mapRoadmapNoteRow(r: Record<string, unknown>): RoadmapNote {
     scopeType,
     scopeId: String(r.scope_id),
     scopeLabel: String(r.scope_label),
+    questionId: r.question_id ? String(r.question_id) : null,
     heading: String(r.heading),
     content: String(r.content),
     viewCount: Number(r.view_count ?? 0),
@@ -776,17 +802,76 @@ export function mapRoadmapNoteRow(r: Record<string, unknown>): RoadmapNote {
   };
 }
 
+export interface RoadmapNotesQuery {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  role?: JobRole;
+  scopeIds?: string[];
+  userId?: string;
+  questionId?: string;
+}
+
+function escapeSqlLike(raw: string): string {
+  return raw.replace(/[\\%_]/g, "\\$&");
+}
+
 export async function getRoadmapNotes(
-  db: D1Database
-): Promise<RoadmapNote[]> {
+  db: D1Database,
+  options: RoadmapNotesQuery = {}
+): Promise<{ notes: RoadmapNote[]; totalCount: number; hasMore: boolean }> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+
+  if (options.role) {
+    where.push("role = ?");
+    params.push(options.role);
+  }
+  if (options.userId) {
+    where.push("user_id = ?");
+    params.push(options.userId);
+  }
+  if (options.questionId) {
+    where.push("question_id = ?");
+    params.push(options.questionId);
+  }
+  if (options.scopeIds && options.scopeIds.length > 0) {
+    const placeholders = options.scopeIds.map(() => "?").join(", ");
+    where.push(`scope_id IN (${placeholders})`);
+    params.push(...options.scopeIds);
+  }
+  const searchTerm = options.search?.trim().toLowerCase();
+  if (searchTerm) {
+    const pattern = `%${escapeSqlLike(searchTerm)}%`;
+    where.push(
+      "(LOWER(heading) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(scope_label) LIKE ? ESCAPE '\\' OR LOWER(username) LIKE ? ESCAPE '\\')"
+    );
+    params.push(pattern, pattern, pattern, pattern);
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+  const limit = Math.max(1, Math.min(200, Math.round(options.limit ?? 100)));
+  const offset = Math.max(0, Math.round(options.offset ?? 0));
+
+  const countRow = await db
+    .prepare(`SELECT COUNT(*) AS total FROM roadmap_notes ${whereSql}`)
+    .bind(...params)
+    .first<{ total: number }>();
+  const totalCount = Number(countRow?.total ?? 0);
+
   const res = await db
     .prepare(
-      `SELECT id, user_id, username, role, scope_type, scope_id, scope_label, heading, content, view_count, created_at, updated_at
+      `SELECT id, user_id, username, role, scope_type, scope_id, scope_label, question_id, heading, content, view_count, created_at, updated_at
        FROM roadmap_notes
-       ORDER BY updated_at DESC, created_at DESC
-       LIMIT 500`
+       ${whereSql}
+       ORDER BY view_count DESC, updated_at DESC, created_at DESC
+       LIMIT ? OFFSET ?`
     )
+    .bind(...params, limit, offset)
     .all<Record<string, unknown>>();
-  return (res.results || []).map(mapRoadmapNoteRow);
+
+  const notes = (res.results || []).map(mapRoadmapNoteRow);
+  const hasMore = offset + notes.length < totalCount;
+  return { notes, totalCount, hasMore };
 }
 
