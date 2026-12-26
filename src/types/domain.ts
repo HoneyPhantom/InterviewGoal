@@ -299,3 +299,28 @@ export interface AppSettings {
   defaultRole: JobRole;
   theme: "light" | "dark";
 }
+
+export interface DailyMockSchedule {
+  dailyDate: string;
+  title: string | null;
+  releaseAt: string | null;
+  releaseTimeLocal: string | null;
+  timezone: string | null;
+  isReleasedOverride: boolean;
+  isReleased: boolean;
+  updatedBy: string;
+  updatedAt: string;
+  questionIds?: string[];
+  totalCount?: number;
+  quantCount?: number;
+  sweCount?: number;
+}
+
+export interface UpcomingDailyDrop {
+  dailyDate: string;
+  title: string | null;
+  releaseAt: string;
+  releaseTimeLocal: string | null;
+  timezone: string | null;
+  questionCount: number;
+}

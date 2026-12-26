@@ -16,6 +16,12 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useApp } from "@/components/AppContext";
+import {
+  COMMON_TIMEZONES,
+  DEFAULT_DAILY_RELEASE_TIME,
+  detectBrowserTimeZone,
+  todayInTimeZone,
+} from "@/lib/daily-schedule";
 import { ROADMAP_LEAVES } from "@/lib/roadmap";
 import type { BaseQuestion, JobRole } from "@/types/domain";
 
@@ -100,8 +106,13 @@ export function ImportQuestionsModal({
   const [rawJson, setRawJson] = useState("");
   const [sourceLabel, setSourceLabel] = useState("Admin Drop");
   const [markAsDaily, setMarkAsDaily] = useState(true);
+  const [timezone, setTimezone] = useState<string>(() => detectBrowserTimeZone());
   const [dailyDate, setDailyDate] = useState(() =>
-    new Date().toISOString().slice(0, 10)
+    todayInTimeZone(detectBrowserTimeZone())
+  );
+  const [scheduleRelease, setScheduleRelease] = useState(true);
+  const [releaseTimeLocal, setReleaseTimeLocal] = useState(
+    DEFAULT_DAILY_RELEASE_TIME
   );
   const [helperLeafId, setHelperLeafId] = useState(
     "lock-free-ring-buffers-atomics-memory-order"
@@ -231,11 +242,16 @@ Make every question distinct, practical, and non-trivial.`;
           sourceLabel,
           markAsDaily,
           dailyDate: markAsDaily ? dailyDate : undefined,
+          scheduleRelease: markAsDaily ? scheduleRelease : undefined,
+          releaseTimeLocal:
+            markAsDaily && scheduleRelease ? releaseTimeLocal : undefined,
+          timezone: markAsDaily && scheduleRelease ? timezone : undefined,
         }),
       });
       const data = (await res.json()) as {
         importedCount?: number;
         dailyDate?: string | null;
+        releaseAt?: string | null;
         error?: string;
       };
       if (!res.ok) {
@@ -244,7 +260,11 @@ Make every question distinct, practical, and non-trivial.`;
 
       setSuccessMsg(
         `Saved ${data.importedCount ?? 0} question(s) to D1!${
-          data.dailyDate ? ` Tagged for Daily Mock (${data.dailyDate}).` : ""
+          data.dailyDate
+            ? ` Tagged for Daily Mock (${data.dailyDate}${
+                data.releaseAt ? ` @ ${releaseTimeLocal}` : " — immediate"
+              }).`
+            : ""
         }`
       );
       onImported();
@@ -566,12 +586,47 @@ Make every question distinct, practical, and non-trivial.`;
                 Daily Drop:
               </label>
               {markAsDaily && (
-                <input
-                  type="date"
-                  value={dailyDate}
-                  onChange={(e) => setDailyDate(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
-                />
+                <>
+                  <input
+                    type="date"
+                    value={dailyDate}
+                    onChange={(e) => setDailyDate(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+                  />
+                  <label className="flex cursor-pointer items-center gap-1 font-semibold text-[#F2541B]">
+                    <input
+                      type="checkbox"
+                      checked={scheduleRelease}
+                      onChange={(e) => setScheduleRelease(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Hold until:
+                  </label>
+                  {scheduleRelease && (
+                    <>
+                      <input
+                        type="time"
+                        value={releaseTimeLocal}
+                        onChange={(e) => setReleaseTimeLocal(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                      />
+                      <select
+                        value={timezone}
+                        onChange={(e) => setTimezone(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+                      >
+                        {!COMMON_TIMEZONES.some((t) => t.value === timezone) && (
+                          <option value={timezone}>{timezone}</option>
+                        )}
+                        {COMMON_TIMEZONES.map((tz) => (
+                          <option key={tz.value} value={tz.value}>
+                            {tz.value}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                </>
               )}
               <input
                 type="text"

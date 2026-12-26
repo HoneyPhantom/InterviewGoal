@@ -9,34 +9,88 @@ import {
   FileJson,
   Layers,
   Loader2,
+  Lock,
   Play,
   SlidersHorizontal,
+  Sparkles,
   Square,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { AdminDailyScheduler } from "@/components/AdminDailyScheduler";
 import { useApp } from "@/components/AppContext";
 import { ImportQuestionsModal } from "@/components/ImportQuestionsModal";
+import { WeaknessDrillPanel } from "@/components/WeaknessDrillPanel";
+import { getRemixEligibleQuestions } from "@/lib/analytics";
+import {
+  formatCountdown,
+  formatReleaseTimestamp,
+} from "@/lib/daily-schedule";
 import { getQuestionTitle } from "@/lib/presets";
 import { getLeavesForRole } from "@/lib/roadmap";
 import type { DifficultyLevel, MockTest } from "@/types/domain";
 
 const ALL_DIFFS: DifficultyLevel[] = ["Easy", "Medium", "Hard"];
+type StartMockTab = "custom" | "daily" | "weakness";
 
 function CreateMockContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const modeTab: "custom" | "daily" =
-    searchParams.get("mode") === "daily" ? "daily" : "custom";
-  const setModeTab = (next: "custom" | "daily") => {
-    router.replace(next === "daily" ? "/create?mode=daily" : "/create", {
-      scroll: false,
-    });
+  const modeParam = searchParams.get("mode");
+  const modeTab: StartMockTab =
+    modeParam === "daily"
+      ? "daily"
+      : modeParam === "weakness"
+        ? "weakness"
+        : "custom";
+  const setModeTab = (next: StartMockTab) => {
+    const href =
+      next === "daily"
+        ? "/create?mode=daily"
+        : next === "weakness"
+          ? "/create?mode=weakness"
+          : "/create";
+    router.replace(href, { scroll: false });
   };
 
-  const { user, activeRole, questions, mocks, refreshBootstrap } = useApp();
+  const {
+    user,
+    activeRole,
+    questions,
+    mocks,
+    analyses,
+    nextDailyDropByRole,
+    refreshBootstrap,
+  } = useApp();
   const [importOpen, setImportOpen] = useState(false);
+
+  const nextDailyDrop = nextDailyDropByRole[activeRole] ?? null;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const autoRefreshedReleaseRef = useRef<string | null>(null);
+
+  // Live countdown & automatic unlock refresh at exact release timestamp (e.g., 4:00:00 PM)
+  useEffect(() => {
+    if (!nextDailyDrop?.releaseAt) return;
+    const targetMs = Date.parse(nextDailyDrop.releaseAt);
+    if (Number.isNaN(targetMs)) return;
+
+    const tick = () => {
+      const current = Date.now();
+      setNowMs(current);
+      if (
+        current >= targetMs &&
+        autoRefreshedReleaseRef.current !== nextDailyDrop.releaseAt
+      ) {
+        autoRefreshedReleaseRef.current = nextDailyDrop.releaseAt;
+        void refreshBootstrap();
+      }
+    };
+
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [nextDailyDrop?.releaseAt, refreshBootstrap]);
 
   const roleQuestions = useMemo(
     () =>
@@ -44,6 +98,11 @@ function CreateMockContent() {
         activeRole === "SDE/SWE" ? q.forSwe : q.forQuant
       ),
     [questions, activeRole]
+  );
+
+  const weaknessCount = useMemo(
+    () => getRemixEligibleQuestions(questions, analyses, activeRole).eligible.length,
+    [questions, analyses, activeRole]
   );
 
   // Daily Mock data
@@ -58,7 +117,10 @@ function CreateMockContent() {
   const [selectedDailyDate, setSelectedDailyDate] = useState<string | null>(
     null
   );
-  const activeDailyDate = selectedDailyDate || dailyDates[0] || null;
+  const activeDailyDate =
+    selectedDailyDate && dailyDates.includes(selectedDailyDate)
+      ? selectedDailyDate
+      : dailyDates[0] || null;
 
   const dailyQuestions = useMemo(() => {
     if (!activeDailyDate) return [];
@@ -259,7 +321,7 @@ function CreateMockContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-800">
+          <div className="flex flex-wrap rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setModeTab("custom")}
@@ -283,6 +345,18 @@ function CreateMockContent() {
               <CalendarClock className="h-3.5 w-3.5" />
               Daily Mock ({dailyQuestions.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setModeTab("weakness")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
+                modeTab === "weakness"
+                  ? "bg-[#0CA84B] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#0A224E] dark:text-slate-400 dark:hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Weakness Drill ({weaknessCount})
+            </button>
           </div>
 
           {user?.isAdmin && (
@@ -304,18 +378,55 @@ function CreateMockContent() {
         </div>
       )}
 
-      {modeTab === "daily" ? (
+      {modeTab === "weakness" ? (
+        <WeaknessDrillPanel onSwitchToCustom={() => setModeTab("custom")} />
+      ) : modeTab === "daily" ? (
         <div className="space-y-5">
+          {/* Next Scheduled Daily Drop Countdown (non-leaking metadata only) */}
+          {nextDailyDrop && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F2541B]/35 bg-[#FFF5F0] p-4 dark:border-[#F2541B]/40 dark:bg-[#F2541B]/10">
+              <div className="flex items-start gap-2.5">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#F2541B]" />
+                <div>
+                  <div className="text-xs font-extrabold text-[#0A224E] dark:text-white">
+                    Upcoming Daily Mock: {nextDailyDrop.dailyDate}
+                    {nextDailyDrop.title ? ` — ${nextDailyDrop.title}` : ""}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-700 dark:text-orange-200">
+                    {nextDailyDrop.questionCount} {activeRole} question(s) unlock
+                    automatically at{" "}
+                    <strong>
+                      {formatReleaseTimestamp(
+                        nextDailyDrop.releaseAt,
+                        nextDailyDrop.timezone
+                      )}
+                    </strong>
+                    {nextDailyDrop.timezone ? ` (${nextDailyDrop.timezone})` : ""}
+                    .
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-xl bg-white px-3.5 py-2 font-mono text-sm font-extrabold text-[#F2541B] shadow-2xs tabular-nums dark:bg-slate-900 dark:text-orange-300">
+                {formatCountdown(nextDailyDrop.releaseAt, nowMs)}
+              </span>
+            </div>
+          )}
+
           {dailyQuestions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900">
               <CalendarClock className="mx-auto h-8 w-8 text-[#F2541B]" />
               <h3 className="mt-2 text-base font-bold text-[#0A224E] dark:text-white">
-                No Daily Mock Published for {activeRole}
+                No Daily Mock Live Yet for {activeRole}
               </h3>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                {user?.isAdmin
-                  ? "Use Admin: Add Questions above to publish today's drop."
-                  : "Switch to Custom Mock to build your own test."}
+                {nextDailyDrop
+                  ? `The next drop unlocks automatically at ${formatReleaseTimestamp(
+                      nextDailyDrop.releaseAt,
+                      nextDailyDrop.timezone
+                    )}.`
+                  : user?.isAdmin
+                    ? "Use the Admin Daily Mock Scheduler below to schedule or release a drop."
+                    : "Switch to Custom Mock or Weakness Drill to practice now."}
               </p>
               <button
                 type="button"
@@ -443,6 +554,11 @@ function CreateMockContent() {
                 </div>
               )}
             </div>
+          )}
+
+          {/* Admin Daily Mock Scheduler (insert/schedule any date + optional 4:00 PM release) */}
+          {user?.isAdmin && (
+            <AdminDailyScheduler onChanged={refreshBootstrap} />
           )}
         </div>
       ) : (

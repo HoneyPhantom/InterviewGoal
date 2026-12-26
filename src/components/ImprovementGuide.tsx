@@ -85,7 +85,7 @@ export function ImprovementGuide({
 
         <div className="flex items-center gap-2">
           <Link
-            href="/remix"
+            href="/create?mode=weakness"
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1557C0] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#10469E]"
           >
             <RefreshCw className="h-3.5 w-3.5" />

@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Settings,
   Shield,
-  Sparkles,
   Sun,
   X,
 } from "lucide-react";
@@ -29,7 +28,6 @@ import type { JobRole } from "@/types/domain";
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: BarChart3 },
   { href: "/create", label: "Start Mock", icon: PlusCircle },
-  { href: "/remix", label: "Weakness Drill", icon: Sparkles },
   { href: "/mistakes", label: "Mistakes", icon: BookX },
   { href: "/roadmap", label: "Roadmap", icon: FolderTree },
   { href: "/vault", label: "History & Bank", icon: Archive },

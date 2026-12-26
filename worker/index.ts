@@ -1,6 +1,16 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  DEFAULT_DAILY_RELEASE_TIME,
+  DEFAULT_DAILY_TIMEZONE,
+  formatReleaseTimestamp,
+  isDailyDateReleased,
+  isValidDateYmd,
+  isValidTimeHm,
+  isValidTimeZone,
+  zonedDateTimeToUtcIso,
+} from "../src/lib/daily-schedule";
+import {
   buildAuthorizedModelChain,
   checkUserModelAccess,
   DEFAULT_GEMINI_MODEL,
@@ -20,6 +30,7 @@ import type {
   QuestionEvaluation,
   SectionBreakdown,
   TimeQuadrant,
+  UpcomingDailyDrop,
   UserProfile,
 } from "../src/types/domain";
 import {
@@ -31,8 +42,11 @@ import {
   verifySessionToken,
 } from "./auth";
 import {
+  buildUpsertDailyScheduleStmt,
   ensureInitialized,
   getAdminUsersOverview,
+  getDailyMockScheduleMap,
+  getDailyMockSchedulesWithCounts,
   getQuestionsForUser,
   getRoadmapNotes,
   getUserSettings,
@@ -73,6 +87,10 @@ const ImportPayloadSchema = z.object({
   sourceLabel: z.string().optional(),
   markAsDaily: z.boolean().optional(),
   dailyDate: z.string().optional(),
+  dailyTitle: z.string().optional(),
+  scheduleRelease: z.boolean().optional(),
+  releaseTimeLocal: z.string().optional(),
+  timezone: z.string().optional(),
 });
 
 function inferMistakeCategory(
@@ -279,30 +297,45 @@ app.use("/api/*", async (c, next) => {
 // Single-call bootstrap for minimum Worker invocations
 app.get("/api/bootstrap", async (c) => {
   const user = c.get("user")!;
-  const [settings, questions, mocksRes, analysesRes, notesResult, effectiveKey] =
-    await Promise.all([
-      getUserSettings(c.env.DB, user.id, user.defaultRole),
-      getQuestionsForUser(c.env.DB, user.id),
-      c.env.DB.prepare(
-        "SELECT * FROM mocks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
-      )
-        .bind(user.id)
-        .all<Record<string, unknown>>(),
-      c.env.DB.prepare(
-        "SELECT * FROM analyses WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
-      )
-        .bind(user.id)
-        .all<Record<string, unknown>>(),
-      getRoadmapNotes(c.env.DB, { limit: 100, offset: 0 }),
-      resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
-    ]);
+  const nowMs = Date.now();
+  const [
+    settings,
+    allQuestions,
+    scheduleMap,
+    mocksRes,
+    analysesRes,
+    notesResult,
+    effectiveKey,
+  ] = await Promise.all([
+    getUserSettings(c.env.DB, user.id, user.defaultRole),
+    getQuestionsForUser(c.env.DB, user.id),
+    getDailyMockScheduleMap(c.env.DB, nowMs),
+    c.env.DB.prepare(
+      "SELECT * FROM mocks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+    )
+      .bind(user.id)
+      .all<Record<string, unknown>>(),
+    c.env.DB.prepare(
+      "SELECT * FROM analyses WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+    )
+      .bind(user.id)
+      .all<Record<string, unknown>>(),
+    getRoadmapNotes(c.env.DB, { limit: 100, offset: 0 }),
+    resolveEffectiveGeminiKey(c.env.DB, c.env.GEMINI_API_KEY),
+  ]);
 
   const mocks = (mocksRes.results || []).map(mapMockRow);
   const analyses = (analysesRes.results || []).map(mapAnalysisRow);
 
-  // Compute latest Daily Mock batches per role
+  const releasedQuestions = allQuestions.filter((q) =>
+    isDailyDateReleased(q.dailyDate, scheduleMap, nowMs)
+  );
+  // Hide unreleased scheduled daily mock questions completely from non-admins
+  const questions = user.isAdmin ? allQuestions : releasedQuestions;
+
+  // Compute latest released Daily Mock batches per role
   const findLatestDaily = (role: JobRole) => {
-    const matching = questions.filter((q) =>
+    const matching = releasedQuestions.filter((q) =>
       role === "SDE/SWE" ? q.forSwe : q.forQuant
     );
     const dated = matching.filter((q) => Boolean(q.dailyDate));
@@ -318,6 +351,31 @@ app.get("/api/bootstrap", async (c) => {
     };
   };
 
+  // Compute earliest upcoming scheduled Daily Drop (metadata only — never leak question IDs or text)
+  const findNextUpcomingDaily = (role: JobRole): UpcomingDailyDrop | null => {
+    const upcoming = Array.from(scheduleMap.values())
+      .filter((s) => !s.isReleased && Boolean(s.releaseAt))
+      .sort((a, b) => Date.parse(a.releaseAt!) - Date.parse(b.releaseAt!));
+    for (const s of upcoming) {
+      const count = allQuestions.filter(
+        (q) =>
+          q.dailyDate === s.dailyDate &&
+          (role === "SDE/SWE" ? q.forSwe : q.forQuant)
+      ).length;
+      if (count > 0) {
+        return {
+          dailyDate: s.dailyDate,
+          title: s.title,
+          releaseAt: s.releaseAt!,
+          releaseTimeLocal: s.releaseTimeLocal,
+          timezone: s.timezone,
+          questionCount: count,
+        };
+      }
+    }
+    return null;
+  };
+
   return c.json({
     user,
     settings,
@@ -330,6 +388,10 @@ app.get("/api/bootstrap", async (c) => {
     dailyByRole: {
       "SDE/SWE": findLatestDaily("SDE/SWE"),
       QuantDeveloper: findLatestDaily("QuantDeveloper"),
+    },
+    nextDailyDropByRole: {
+      "SDE/SWE": findNextUpcomingDaily("SDE/SWE"),
+      QuantDeveloper: findNextUpcomingDaily("QuantDeveloper"),
     },
     geminiConfigured: Boolean(effectiveKey),
   });
@@ -737,7 +799,7 @@ app.post("/api/questions/import", async (c) => {
         : parsed.data.dailyDate || now.slice(0, 10);
     const sourceLabel = parsed.data.sourceLabel || "Admin Import";
 
-    const stmts = parsed.data.questions.map((item) => {
+    const stmts: D1PreparedStatement[] = parsed.data.questions.map((item) => {
       const meta = resolveTopicMetadata({
         topicId: item.topicId,
         topic: item.topic,
@@ -796,10 +858,61 @@ app.post("/api/questions/import", async (c) => {
       );
     });
 
+    let scheduledReleaseAt: string | null = null;
+    if (
+      defaultDailyDate &&
+      isValidDateYmd(defaultDailyDate) &&
+      typeof parsed.data.scheduleRelease === "boolean"
+    ) {
+      const tz =
+        parsed.data.timezone && isValidTimeZone(parsed.data.timezone)
+          ? parsed.data.timezone
+          : DEFAULT_DAILY_TIMEZONE;
+      const timeLocal =
+        parsed.data.releaseTimeLocal &&
+        isValidTimeHm(parsed.data.releaseTimeLocal)
+          ? parsed.data.releaseTimeLocal
+          : DEFAULT_DAILY_RELEASE_TIME;
+
+      if (parsed.data.scheduleRelease) {
+        scheduledReleaseAt = zonedDateTimeToUtcIso(
+          defaultDailyDate,
+          timeLocal,
+          tz
+        );
+        stmts.push(
+          buildUpsertDailyScheduleStmt(c.env.DB, {
+            dailyDate: defaultDailyDate,
+            title: parsed.data.dailyTitle ?? null,
+            releaseAt: scheduledReleaseAt,
+            releaseTimeLocal: timeLocal,
+            timezone: tz,
+            isReleasedOverride: false,
+            updatedBy: user.username,
+            nowIso: now,
+          })
+        );
+      } else {
+        stmts.push(
+          buildUpsertDailyScheduleStmt(c.env.DB, {
+            dailyDate: defaultDailyDate,
+            title: parsed.data.dailyTitle ?? null,
+            releaseAt: null,
+            releaseTimeLocal: null,
+            timezone: tz,
+            isReleasedOverride: true,
+            updatedBy: user.username,
+            nowIso: now,
+          })
+        );
+      }
+    }
+
     await c.env.DB.batch(stmts);
     return c.json({
-      importedCount: stmts.length,
+      importedCount: parsed.data.questions.length,
       dailyDate: defaultDailyDate,
+      releaseAt: scheduledReleaseAt,
     });
   } catch (err: unknown) {
     return c.json(
@@ -807,6 +920,270 @@ app.post("/api/questions/import", async (c) => {
       { status: 400 }
     );
   }
+});
+
+// Admin Daily Mock Scheduler (store any date + optional exact 4:00 PM auto-release)
+const AdminDailyMockSaveSchema = z.object({
+  dailyDate: z.string().refine(isValidDateYmd, "dailyDate must be YYYY-MM-DD"),
+  title: z.string().max(120).nullable().optional(),
+  releaseScheduled: z.boolean().default(true),
+  releaseTimeLocal: z.string().optional(),
+  timezone: z.string().optional(),
+  replaceExisting: z.boolean().default(false),
+  questionIds: z.array(z.string().min(1)).optional(),
+  questions: z.array(ImportQuestionSchema).optional(),
+  sourceLabel: z.string().optional(),
+});
+
+const AdminDailyReleaseSchema = z.object({
+  action: z.enum(["release_now", "schedule"]),
+  releaseTimeLocal: z.string().optional(),
+  timezone: z.string().optional(),
+});
+
+app.get("/api/admin/daily-mocks", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can manage scheduled Daily Mocks." },
+      { status: 403 }
+    );
+  }
+  const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+  const schedules = await getDailyMockSchedulesWithCounts(
+    c.env.DB,
+    allQuestions
+  );
+  return c.json({ schedules });
+});
+
+app.post("/api/admin/daily-mocks", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can schedule Daily Mocks." },
+      { status: 403 }
+    );
+  }
+  const parsed = AdminDailyMockSaveSchema.safeParse(
+    await c.req.json().catch(() => ({}))
+  );
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return c.json(
+      {
+        error: `Invalid daily mock schedule at ${issue?.path.join(".") || "root"}: ${issue?.message || "check input"}`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const d = parsed.data;
+  const now = new Date().toISOString();
+  const tz =
+    d.timezone && isValidTimeZone(d.timezone)
+      ? d.timezone
+      : DEFAULT_DAILY_TIMEZONE;
+  const timeLocal =
+    d.releaseTimeLocal && isValidTimeHm(d.releaseTimeLocal)
+      ? d.releaseTimeLocal
+      : DEFAULT_DAILY_RELEASE_TIME;
+
+  const releaseAt = d.releaseScheduled
+    ? zonedDateTimeToUtcIso(d.dailyDate, timeLocal, tz)
+    : null;
+
+  const stmts: D1PreparedStatement[] = [];
+  if (d.replaceExisting) {
+    stmts.push(
+      c.env.DB.prepare(
+        "UPDATE questions SET daily_date = NULL WHERE daily_date = ?"
+      ).bind(d.dailyDate)
+    );
+  }
+
+  const sourceLabel = d.sourceLabel?.trim() || `Daily Drop (${d.dailyDate})`;
+  let importedCount = 0;
+
+  if (d.questions && d.questions.length > 0) {
+    for (const item of d.questions) {
+      const meta = resolveTopicMetadata({
+        topicId: item.topicId,
+        topic: item.topic,
+      });
+      const explicitRoles = item.roles || [];
+      const forSwe = meta.forSwe || explicitRoles.includes("SDE/SWE") ? 1 : 0;
+      const forQuant =
+        meta.forQuant || explicitRoles.includes("QuantDeveloper") ? 1 : 0;
+      const defaultMinutes =
+        item.difficulty === "Easy" ? 7 : item.difficulty === "Hard" ? 15 : 10;
+      const solveSeconds =
+        Math.max(1, Math.round(item.solveTimeMinutes ?? defaultMinutes)) * 60;
+
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO questions (
+            id, topic_id, topic, subtopic, difficulty, solve_time_seconds, for_swe, for_quant,
+            question, ideal_answer, key_points_json, source_label, daily_date, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            topic_id = excluded.topic_id,
+            topic = excluded.topic,
+            subtopic = excluded.subtopic,
+            difficulty = excluded.difficulty,
+            solve_time_seconds = excluded.solve_time_seconds,
+            for_swe = excluded.for_swe,
+            for_quant = excluded.for_quant,
+            question = excluded.question,
+            ideal_answer = excluded.ideal_answer,
+            key_points_json = excluded.key_points_json,
+            source_label = excluded.source_label,
+            daily_date = excluded.daily_date`
+        ).bind(
+          item.id.trim(),
+          meta.topicId,
+          meta.topic,
+          item.subtopic || meta.subtopic,
+          item.difficulty,
+          solveSeconds,
+          forSwe,
+          forQuant,
+          item.question.trim(),
+          item.idealAnswer.trim(),
+          JSON.stringify(item.keyPoints),
+          sourceLabel,
+          d.dailyDate,
+          user.username,
+          now
+        )
+      );
+      importedCount += 1;
+    }
+  }
+
+  let assignedExistingCount = 0;
+  if (d.questionIds && d.questionIds.length > 0) {
+    const uniqueIds = Array.from(new Set(d.questionIds.map((id) => id.trim())));
+    for (const qId of uniqueIds) {
+      stmts.push(
+        c.env.DB.prepare(
+          "UPDATE questions SET daily_date = ? WHERE id = ?"
+        ).bind(d.dailyDate, qId)
+      );
+      assignedExistingCount += 1;
+    }
+  }
+
+  stmts.push(
+    buildUpsertDailyScheduleStmt(c.env.DB, {
+      dailyDate: d.dailyDate,
+      title: d.title ?? null,
+      releaseAt,
+      releaseTimeLocal: d.releaseScheduled ? timeLocal : null,
+      timezone: tz,
+      isReleasedOverride: !d.releaseScheduled,
+      updatedBy: user.username,
+      nowIso: now,
+    })
+  );
+
+  await c.env.DB.batch(stmts);
+  const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+  const schedules = await getDailyMockSchedulesWithCounts(
+    c.env.DB,
+    allQuestions
+  );
+  return c.json({
+    importedCount,
+    assignedExistingCount,
+    schedules,
+    schedule: schedules.find((s) => s.dailyDate === d.dailyDate) ?? null,
+  });
+});
+
+app.patch("/api/admin/daily-mocks/:date/release", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can update Daily Mock release timing." },
+      { status: 403 }
+    );
+  }
+  const dailyDate = c.req.param("date");
+  if (!isValidDateYmd(dailyDate)) {
+    return c.json({ error: "Invalid date format (YYYY-MM-DD)" }, { status: 400 });
+  }
+  const parsed = AdminDailyReleaseSchema.safeParse(
+    await c.req.json().catch(() => ({}))
+  );
+  if (!parsed.success) {
+    return c.json({ error: "Invalid release update payload" }, { status: 400 });
+  }
+
+  const now = new Date().toISOString();
+  const tz =
+    parsed.data.timezone && isValidTimeZone(parsed.data.timezone)
+      ? parsed.data.timezone
+      : DEFAULT_DAILY_TIMEZONE;
+  const timeLocal =
+    parsed.data.releaseTimeLocal && isValidTimeHm(parsed.data.releaseTimeLocal)
+      ? parsed.data.releaseTimeLocal
+      : DEFAULT_DAILY_RELEASE_TIME;
+
+  const isReleaseNow = parsed.data.action === "release_now";
+  const releaseAt = isReleaseNow
+    ? null
+    : zonedDateTimeToUtcIso(dailyDate, timeLocal, tz);
+
+  await buildUpsertDailyScheduleStmt(c.env.DB, {
+    dailyDate,
+    releaseAt,
+    releaseTimeLocal: isReleaseNow ? null : timeLocal,
+    timezone: tz,
+    isReleasedOverride: isReleaseNow,
+    updatedBy: user.username,
+    nowIso: now,
+  }).run();
+
+  const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+  const schedules = await getDailyMockSchedulesWithCounts(
+    c.env.DB,
+    allQuestions
+  );
+  return c.json({
+    schedules,
+    schedule: schedules.find((s) => s.dailyDate === dailyDate) ?? null,
+  });
+});
+
+app.delete("/api/admin/daily-mocks/:date", async (c) => {
+  const user = c.get("user")!;
+  if (!user.isAdmin) {
+    return c.json(
+      { error: "Only admin can delete a scheduled Daily Mock." },
+      { status: 403 }
+    );
+  }
+  const dailyDate = c.req.param("date");
+  if (!isValidDateYmd(dailyDate)) {
+    return c.json({ error: "Invalid date format (YYYY-MM-DD)" }, { status: 400 });
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE questions SET daily_date = NULL WHERE daily_date = ?"
+    ).bind(dailyDate),
+    c.env.DB.prepare("DELETE FROM daily_mock_schedules WHERE daily_date = ?").bind(
+      dailyDate
+    ),
+  ]);
+
+  const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
+  const schedules = await getDailyMockSchedulesWithCounts(
+    c.env.DB,
+    allQuestions
+  );
+  return c.json({ ok: true, schedules });
 });
 
 const UpdateQuestionSchema = z.object({
@@ -1109,8 +1486,17 @@ app.post("/api/mocks", async (c) => {
       return true;
     };
 
-    const allQuestions = await getQuestionsForUser(c.env.DB, user.id);
-    const roleQuestions = allQuestions.filter((q) =>
+    const nowMs = Date.now();
+    const [allQuestions, scheduleMap] = await Promise.all([
+      getQuestionsForUser(c.env.DB, user.id),
+      getDailyMockScheduleMap(c.env.DB, nowMs),
+    ]);
+    const accessibleQuestions = user.isAdmin
+      ? allQuestions
+      : allQuestions.filter((q) =>
+          isDailyDateReleased(q.dailyDate, scheduleMap, nowMs)
+        );
+    const roleQuestions = accessibleQuestions.filter((q) =>
       role === "SDE/SWE" ? q.forSwe : q.forQuant
     );
 
@@ -1118,6 +1504,24 @@ app.post("/api/mocks", async (c) => {
     let dailyDateUsed: string | null = null;
 
     if (mode === "daily") {
+      if (body.dailyDate && !user.isAdmin) {
+        const requestedSchedule = scheduleMap.get(body.dailyDate);
+        if (
+          requestedSchedule &&
+          !isDailyDateReleased(body.dailyDate, scheduleMap, nowMs)
+        ) {
+          const releaseLabel = formatReleaseTimestamp(
+            requestedSchedule.releaseAt,
+            requestedSchedule.timezone
+          );
+          return c.json(
+            {
+              error: `Daily Mock (${body.dailyDate}) is scheduled and will unlock automatically at ${releaseLabel}.`,
+            },
+            { status: 403 }
+          );
+        }
+      }
       const dated = roleQuestions.filter((q) => Boolean(q.dailyDate));
       if (dated.length === 0) {
         return c.json(
@@ -1133,7 +1537,7 @@ app.post("/api/mocks", async (c) => {
       selected = dated.filter((q) => q.dailyDate === dailyDateUsed);
     } else if (body.questionIds && body.questionIds.length > 0) {
       const idSet = new Set(body.questionIds);
-      const filteredPool = allQuestions.filter(
+      const filteredPool = accessibleQuestions.filter(
         (q) => idSet.has(q.id) && matchesDifficulty(q.difficulty)
       );
       const limit =

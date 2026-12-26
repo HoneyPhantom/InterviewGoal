@@ -4,11 +4,13 @@ import {
   isValidGeminiModel,
   type RestrictedQuotaKey,
 } from "../src/lib/gemini-models";
+import { isDailyDateReleased } from "../src/lib/daily-schedule";
 import { resolveTopicMetadata } from "../src/lib/roadmap";
 import type {
   AdminUserOverview,
   AnalysisReport,
   AppSettings,
+  DailyMockSchedule,
   JobRole,
   MistakeCategory,
   MockTest,
@@ -167,6 +169,19 @@ export async function ensureInitialized(
     ),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS idx_roadmap_notes_views ON roadmap_notes(view_count DESC, updated_at DESC)"
+    ),
+    db.prepare(`CREATE TABLE IF NOT EXISTS daily_mock_schedules (
+      daily_date TEXT PRIMARY KEY,
+      title TEXT,
+      release_at TEXT,
+      release_time_local TEXT,
+      timezone TEXT,
+      is_released_override INTEGER NOT NULL DEFAULT 0,
+      updated_by TEXT NOT NULL DEFAULT 'admin',
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_daily_mock_schedules_release ON daily_mock_schedules(release_at)"
     ),
   ]);
 
@@ -874,4 +889,129 @@ export async function getRoadmapNotes(
   const hasMore = offset + notes.length < totalCount;
   return { notes, totalCount, hasMore };
 }
+
+export function mapDailyScheduleRow(
+  r: Record<string, unknown>,
+  nowMs: number = Date.now()
+): DailyMockSchedule {
+  const releaseAt = r.release_at ? String(r.release_at) : null;
+  const isReleasedOverride = Number(r.is_released_override ?? 0) === 1;
+  const isReleased =
+    isReleasedOverride ||
+    !releaseAt ||
+    Number.isNaN(Date.parse(releaseAt)) ||
+    Date.parse(releaseAt) <= nowMs;
+
+  return {
+    dailyDate: String(r.daily_date),
+    title: r.title ? String(r.title) : null,
+    releaseAt,
+    releaseTimeLocal: r.release_time_local
+      ? String(r.release_time_local)
+      : null,
+    timezone: r.timezone ? String(r.timezone) : null,
+    isReleasedOverride,
+    isReleased,
+    updatedBy: String(r.updated_by || "admin"),
+    updatedAt: String(r.updated_at || new Date().toISOString()),
+  };
+}
+
+export async function getDailyMockScheduleMap(
+  db: D1Database,
+  nowMs: number = Date.now()
+): Promise<Map<string, DailyMockSchedule>> {
+  const res = await db
+    .prepare(
+      "SELECT daily_date, title, release_at, release_time_local, timezone, is_released_override, updated_by, updated_at FROM daily_mock_schedules"
+    )
+    .all<Record<string, unknown>>();
+  const map = new Map<string, DailyMockSchedule>();
+  for (const row of res.results || []) {
+    const s = mapDailyScheduleRow(row, nowMs);
+    map.set(s.dailyDate, s);
+  }
+  return map;
+}
+
+export async function getDailyMockSchedulesWithCounts(
+  db: D1Database,
+  allQuestions: QuestionRecord[],
+  nowMs: number = Date.now()
+): Promise<DailyMockSchedule[]> {
+  const scheduleMap = await getDailyMockScheduleMap(db, nowMs);
+  const dateSet = new Set<string>(scheduleMap.keys());
+  const byDate = new Map<string, QuestionRecord[]>();
+
+  for (const q of allQuestions) {
+    if (!q.dailyDate) continue;
+    dateSet.add(q.dailyDate);
+    const list = byDate.get(q.dailyDate) ?? [];
+    list.push(q);
+    byDate.set(q.dailyDate, list);
+  }
+
+  return Array.from(dateSet)
+    .sort((a, b) => b.localeCompare(a))
+    .map((dailyDate) => {
+      const existing = scheduleMap.get(dailyDate);
+      const qs = byDate.get(dailyDate) ?? [];
+      const released = isDailyDateReleased(dailyDate, scheduleMap, nowMs);
+      return {
+        dailyDate,
+        title: existing?.title ?? null,
+        releaseAt: existing?.releaseAt ?? null,
+        releaseTimeLocal: existing?.releaseTimeLocal ?? null,
+        timezone: existing?.timezone ?? null,
+        isReleasedOverride: existing?.isReleasedOverride ?? false,
+        isReleased: released,
+        updatedBy: existing?.updatedBy ?? "system",
+        updatedAt: existing?.updatedAt ?? new Date(nowMs).toISOString(),
+        questionIds: qs.map((q) => q.id),
+        totalCount: qs.length,
+        quantCount: qs.filter((q) => q.forQuant).length,
+        sweCount: qs.filter((q) => q.forSwe).length,
+      };
+    });
+}
+
+export function buildUpsertDailyScheduleStmt(
+  db: D1Database,
+  params: {
+    dailyDate: string;
+    title?: string | null;
+    releaseAt: string | null;
+    releaseTimeLocal: string | null;
+    timezone: string | null;
+    isReleasedOverride: boolean;
+    updatedBy: string;
+    nowIso: string;
+  }
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO daily_mock_schedules (
+        daily_date, title, release_at, release_time_local, timezone, is_released_override, updated_by, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(daily_date) DO UPDATE SET
+        title = COALESCE(excluded.title, daily_mock_schedules.title),
+        release_at = excluded.release_at,
+        release_time_local = excluded.release_time_local,
+        timezone = excluded.timezone,
+        is_released_override = excluded.is_released_override,
+        updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at`
+    )
+    .bind(
+      params.dailyDate,
+      params.title ? params.title.trim() : null,
+      params.releaseAt,
+      params.releaseTimeLocal,
+      params.timezone,
+      params.isReleasedOverride ? 1 : 0,
+      params.updatedBy,
+      params.nowIso
+    );
+}
+
 

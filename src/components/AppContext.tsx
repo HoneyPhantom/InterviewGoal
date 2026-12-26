@@ -14,6 +14,7 @@ import type {
   MockTest,
   QuestionRecord,
   RoadmapNote,
+  UpcomingDailyDrop,
   UserProfile,
 } from "@/types/domain";
 
@@ -32,6 +33,7 @@ export interface BootstrapData {
   totalNotesCount?: number;
   notesHasMore?: boolean;
   dailyByRole: Record<JobRole, DailyDropInfo>;
+  nextDailyDropByRole?: Record<JobRole, UpcomingDailyDrop | null>;
   geminiConfigured: boolean;
 }
 
@@ -49,6 +51,7 @@ interface AppContextValue {
   notesHasMore: boolean;
   loadingMoreNotes: boolean;
   dailyByRole: Record<JobRole, DailyDropInfo>;
+  nextDailyDropByRole: Record<JobRole, UpcomingDailyDrop | null>;
   geminiConfigured: boolean;
   setActiveRole: (role: JobRole) => void;
   refreshBootstrap: () => Promise<void>;
@@ -78,6 +81,11 @@ const EMPTY_DAILY: Record<JobRole, DailyDropInfo> = {
   QuantDeveloper: { date: null, questionIds: [] },
 };
 
+const EMPTY_NEXT_DAILY: Record<JobRole, UpcomingDailyDrop | null> = {
+  "SDE/SWE": null,
+  QuantDeveloper: null,
+};
+
 const AppContext = createContext<AppContextValue>({
   loading: true,
   user: null,
@@ -92,6 +100,7 @@ const AppContext = createContext<AppContextValue>({
   notesHasMore: false,
   loadingMoreNotes: false,
   dailyByRole: EMPTY_DAILY,
+  nextDailyDropByRole: EMPTY_NEXT_DAILY,
   geminiConfigured: false,
   setActiveRole: () => {},
   refreshBootstrap: async () => {},
@@ -301,6 +310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notesHasMore: Boolean(data?.notesHasMore),
         loadingMoreNotes,
         dailyByRole: data?.dailyByRole ?? EMPTY_DAILY,
+        nextDailyDropByRole: data?.nextDailyDropByRole ?? EMPTY_NEXT_DAILY,
         geminiConfigured: data?.geminiConfigured ?? false,
         setActiveRole,
         refreshBootstrap,
