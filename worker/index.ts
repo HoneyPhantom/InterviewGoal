@@ -589,11 +589,23 @@ app.put("/api/roadmap-notes/:id", async (c) => {
     );
   }
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    "UPDATE roadmap_notes SET heading = ?, content = ?, updated_at = ? WHERE id = ?"
-  )
-    .bind(parsed.data.heading, parsed.data.content, now, noteId)
-    .run();
+  const updateStmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      "UPDATE roadmap_notes SET heading = ?, content = ?, updated_at = ? WHERE id = ?"
+    ).bind(parsed.data.heading, parsed.data.content, now, noteId),
+  ];
+  if (noteId.startsWith("qnote_") && existing.question_id) {
+    updateStmts.push(
+      c.env.DB.prepare(
+        "UPDATE user_question_stats SET personal_note = ? WHERE user_id = ? AND question_id = ?"
+      ).bind(
+        parsed.data.content,
+        String(existing.user_id),
+        String(existing.question_id)
+      )
+    );
+  }
+  await c.env.DB.batch(updateStmts);
 
   const updated = await c.env.DB.prepare(
     "SELECT * FROM roadmap_notes WHERE id = ?"
@@ -607,10 +619,10 @@ app.delete("/api/roadmap-notes/:id", async (c) => {
   const user = c.get("user")!;
   const noteId = c.req.param("id");
   const existing = await c.env.DB.prepare(
-    "SELECT user_id FROM roadmap_notes WHERE id = ?"
+    "SELECT user_id, question_id FROM roadmap_notes WHERE id = ?"
   )
     .bind(noteId)
-    .first<{ user_id: string }>();
+    .first<{ user_id: string; question_id: string | null }>();
 
   if (!existing) {
     return c.json({ error: "Note not found" }, { status: 404 });
@@ -618,12 +630,20 @@ app.delete("/api/roadmap-notes/:id", async (c) => {
   if (existing.user_id !== user.id && !user.isAdmin) {
     return c.json({ error: "You can only delete your own notes." }, { status: 403 });
   }
-  await c.env.DB.batch([
+  const delStmts: D1PreparedStatement[] = [
     c.env.DB.prepare("DELETE FROM roadmap_notes WHERE id = ?").bind(noteId),
     c.env.DB.prepare("DELETE FROM roadmap_note_views WHERE note_id = ?").bind(
       noteId
     ),
-  ]);
+  ];
+  if (noteId.startsWith("qnote_") && existing.question_id) {
+    delStmts.push(
+      c.env.DB.prepare(
+        "UPDATE user_question_stats SET personal_note = '' WHERE user_id = ? AND question_id = ?"
+      ).bind(existing.user_id, existing.question_id)
+    );
+  }
+  await c.env.DB.batch(delStmts);
   return c.json({ ok: true });
 });
 

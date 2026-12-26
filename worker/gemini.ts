@@ -145,6 +145,8 @@ function isRetryableToFallback(err: unknown, model: string): boolean {
 const GradingResultItemSchema = z.object({
   questionId: z.string(),
   score: z.number().min(0).max(10),
+  idealMatchPct: z.number().min(0).max(100).optional(),
+  coveredKeyPointsCount: z.number().int().min(0).optional(),
   mistakeCategory: z.string().optional(),
   strengths: z.array(z.string()),
   missingPoints: z.array(z.string()),
@@ -195,6 +197,15 @@ const GRADING_JSON_SCHEMA = {
             minimum: 0,
             maximum: 10,
           },
+          idealMatchPct: {
+            type: "integer",
+            minimum: 0,
+            maximum: 100,
+          },
+          coveredKeyPointsCount: {
+            type: "integer",
+            minimum: 0,
+          },
           mistakeCategory: {
             type: "string",
             enum: [...MISTAKE_CATEGORIES],
@@ -214,6 +225,8 @@ const GRADING_JSON_SCHEMA = {
         required: [
           "questionId",
           "score",
+          "idealMatchPct",
+          "coveredKeyPointsCount",
           "mistakeCategory",
           "strengths",
           "missingPoints",
@@ -286,39 +299,43 @@ export async function gradeMockSubmissionEdge(params: {
 
       return [
         `# Q${idx + 1} [id="${item.questionId}"] (${item.topic} | ${item.difficulty} | ${item.timeSpentSeconds}s/${item.targetTimeSeconds}s)`,
-        `Prompt: ${compactText(item.question, 900)}`,
-        `KeyPoints:\n${item.keyPoints.map((k) => `- ${k}`).join("\n")}`,
-        `Reference: ${compactText(item.idealAnswer, 850)}`,
-        `Candidate:\n${compactText(userAnswer, 2600)}`,
+        `Prompt: ${compactText(item.question, 950)}`,
+        `KeyPoints (${item.keyPoints.length} total):\n${item.keyPoints.map((k, kIdx) => `${kIdx + 1}. ${k}`).join("\n")}`,
+        `Reference (Ideal Answer): ${compactText(item.idealAnswer, 1600)}`,
+        `Candidate:\n${compactText(userAnswer, 3200)}`,
       ].join("\n");
     })
     .join("\n---\n");
 
   const systemInstruction = `You are a Principal Quant & Systems Interview Grader at a top trading firm / tier-1 engineering loop.
-Evaluate ALL questions in one structured pass strictly against the Reference and KeyPoints.
+Evaluate ALL questions in one strict pass by measuring BOTH:
+(A) KeyPoint Coverage (coveredKeyPointsCount out of the listed KeyPoints — count a point ONLY when explained accurately with real mechanism/derivation/numbers, never buzzword name-drops), AND
+(B) Closeness to the Reference Ideal Answer (idealMatchPct from 0 to 100 — covering every essential detail, formula, derivation step, edge case, complexity bound, failure mode, and trade-off in the Reference).
 
-Grading Standards (0–10 per question):
-- 0: [UNATTEMPTED], wrong, or irrelevant fluff.
-- 1–3: Major conceptual flaw, wrong complexity/formula, or namedrops buzzwords without mechanism.
-- 4–6: Partially right core idea, but misses required KeyPoints, edge cases, complexity, concurrency invariants, or trade-offs.
-- 7–8: Strong hire-bar answer covering core mechanism, complexity/derivation, and key edge cases clearly.
-- 9–10: Bar-raiser mastery — complete, crisp, exact mechanism, complexity, failure modes, and quantified trade-offs.
-- Unattempted questions MUST be scored 0. Compute overallScore (0–100) matching the average (0–100) across all questions.
+Strict Grading Rubric (0–10 per question — NEVER award 10/10 unless EVERY point and detail is covered):
+- 10: ONLY when ALL KeyPoints are accurately covered (coveredKeyPointsCount == total) AND idealMatchPct >= 95 AND zero required details, edge cases, derivations, or trade-offs are missing or wrong. missingPoints MUST be [].
+- 8–9: Nearly complete (idealMatchPct 80–94%). Core + almost all KeyPoints nailed, missing only 1 minor detail or nuance; explicitly list it in missingPoints.
+- 6–7: Solid partial answer (idealMatchPct 60–79%). Right direction, but misses 1–2 KeyPoints, derivation steps, complexity bounds, or important edge cases.
+- 4–5: Incomplete (idealMatchPct 40–59%). Roughly half the ideal answer or multiple KeyPoints missing/imprecise.
+- 1–3: Superficial or flawed (idealMatchPct 1–39%). Major conceptual/math/complexity error or buzzwords without substance.
+- 0: [UNATTEMPTED], completely wrong, or irrelevant.
 
-Category Classification:
-- Score >= 7: "None". Only use "Unattempted / Skipped" when Candidate is literally [UNATTEMPTED] (or "Time Pressure" on timeout).
-- Attempted answers with score 0–6: MUST pick a concrete technical flaw (never "Unattempted / Skipped"), e.g. "Suboptimal Complexity", "Conceptual Gap", "Shallow Explanation", etc.
+Hard Consistency Rules:
+- Unattempted questions MUST get score=0, idealMatchPct=0, coveredKeyPointsCount=0, mistakeCategory="Unattempted / Skipped" (or "Time Pressure" on timeout).
+- Attempted answers with score <= 6: MUST pick a concrete technical flaw (never "Unattempted / Skipped").
+- Score >= 7: mistakeCategory="None".
+- overallScore (0–100) MUST equal the rounded mean of (score * 10) across all questions.
 
 Token Efficiency Rules (be dense, concrete, never verbose):
-- summaryFeedback: max 2 crisp sentences diagnosing overall strength + top fix.
+- summaryFeedback: max 2 crisp sentences diagnosing overall strength + exact gap vs ideal answers.
 - strengths: 1–3 short bullet phrases (<16 words each; empty array if score <= 1).
-- missingPoints: 1–4 short exact gaps referencing missed KeyPoints or technical flaws.
+- missingPoints: [] ONLY when score == 10; otherwise list every exact missed KeyPoint or ideal-answer detail (up to 6 concise bullets).
 - improvedAnswer: tight 2–4 sentence model-level synthesis hitting all missed KeyPoints directly.`;
 
   const input = `Mock: ${params.mockTitle} (${params.items.length} Qs)\n\n${itemsBlock}`;
   const maxOutputTokens = Math.min(
     16384,
-    Math.max(2400, params.items.length * 600)
+    Math.max(2600, params.items.length * 650)
   );
 
   let lastError: unknown;
@@ -364,9 +381,54 @@ Token Efficiency Rules (be dense, concrete, never verbose):
             improvedAnswer: item.idealAnswer,
           };
         }
-        const normalizedScore = item.attempted
-          ? Math.max(0, Math.min(10, Math.round(found.score)))
-          : 0;
+
+        const cleanedMissing = found.missingPoints
+          .map((m) => m.trim())
+          .filter((m) => m.length > 0 && !/^(none|n\/a|nothing|no gaps?)\.?$/i.test(m));
+
+        let normalizedScore = 0;
+        if (item.attempted) {
+          normalizedScore = Math.max(0, Math.min(10, Math.round(found.score)));
+
+          const totalKP = item.keyPoints.length;
+          const coveredKP =
+            typeof found.coveredKeyPointsCount === "number"
+              ? Math.max(0, Math.min(totalKP || found.coveredKeyPointsCount, Math.round(found.coveredKeyPointsCount)))
+              : undefined;
+          const idealPct =
+            typeof found.idealMatchPct === "number"
+              ? Math.max(0, Math.min(100, Math.round(found.idealMatchPct)))
+              : undefined;
+
+          // Gate score against closeness to the ideal answer
+          if (idealPct !== undefined) {
+            const idealCap =
+              idealPct >= 95 ? 10 : Math.min(9, Math.round(idealPct / 10));
+            normalizedScore = Math.min(normalizedScore, idealCap);
+          }
+
+          // Gate score against substantive KeyPoint coverage
+          if (totalKP > 0 && coveredKP !== undefined && coveredKP < totalKP) {
+            const kpCap = Math.min(9, Math.round((coveredKP / totalKP) * 10));
+            normalizedScore = Math.min(normalizedScore, kpCap);
+          }
+
+          // Never award 10/10 if any missing detail remains
+          if (normalizedScore === 10 && cleanedMissing.length > 0) {
+            normalizedScore = 9;
+          }
+        }
+
+        const finalMissing = !item.attempted
+          ? item.keyPoints
+          : normalizedScore === 10
+            ? []
+            : cleanedMissing.length > 0
+              ? cleanedMissing
+              : item.keyPoints.length > 0
+                ? ["Incomplete detail vs. Ideal Answer"]
+                : [];
+
         return {
           questionId: item.questionId,
           score: normalizedScore,
@@ -375,8 +437,8 @@ Token Efficiency Rules (be dense, concrete, never verbose):
             normalizedScore,
             item.attempted
           ),
-          strengths: found.strengths,
-          missingPoints: found.missingPoints,
+          strengths: normalizedScore <= 1 ? [] : found.strengths,
+          missingPoints: finalMissing,
           improvedAnswer: found.improvedAnswer,
         };
       });
@@ -388,10 +450,7 @@ Token Efficiency Rules (be dense, concrete, never verbose):
       );
 
       return {
-        overallScore: Math.max(
-          0,
-          Math.min(100, Math.round(parsed.overallScore ?? avg100))
-        ),
+        overallScore: Math.max(0, Math.min(100, avg100)),
         summaryFeedback: parsed.summaryFeedback,
         results: normalizedResults,
         modelUsed: model,
